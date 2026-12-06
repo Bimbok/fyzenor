@@ -35,7 +35,7 @@ for arg in "$@"; do
             echo -e "${BOLD}Fyzenor Uninstaller${NC}"
             echo -e "Usage: ./uninstall.sh [OPTIONS]\n"
             echo -e "Options:"
-            echo -e "  ${YELLOW}--purge${NC}        Also remove ~/.config/fyzenor and ~/.fm_pins"
+            echo -e "  ${YELLOW}--purge${NC}        Also remove ~/.config/fyzenor, ~/.cache/fyzenor, and ~/.fm_pins"
             echo -e "  ${YELLOW}-y, --yes${NC}      Skip interactive confirmation prompt"
             echo -e "  ${YELLOW}-h, --help${NC}     Show this help message"
             exit 0
@@ -65,6 +65,8 @@ else
 fi
 
 CONFIG_DIR="$HOME/.config/fyzenor"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/fyzenor"
+NU_INIT_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/fyzenor-init.nu"
 PINS_FILE="$HOME/.fm_pins"
 
 # Helper function to run commands with/without sudo
@@ -85,7 +87,7 @@ run_cmd() {
 if [ -t 0 ] && ! $ASSUME_YES; then
     echo -e "This will uninstall Fyzenor from: ${YELLOW}$INSTALL_PATH${NC}"
     if $PURGE; then
-        echo -e "Warning: ${RED}--purge is enabled! User configs in $CONFIG_DIR will be deleted.${NC}"
+        echo -e "Warning: ${RED}--purge is enabled! User configs and caches in $CONFIG_DIR and $CACHE_DIR will be deleted.${NC}"
     fi
     read -rp "Are you sure you want to proceed? [y/N] " confirm
     case "$confirm" in
@@ -139,16 +141,16 @@ if [ -n "$PIXMAPS_DIR" ] && [ -f "$PIXMAPS_DIR/fyzenor.png" ]; then
     REMOVED_ANY=true
 fi
 
-# 5. Handle user configurations
+# 5. Handle user configurations & caches
 if $PURGE; then
-    echo -e "${YELLOW}Purging user configurations and bookmarks...${NC}"
-    rm -rf "$CONFIG_DIR" "$PINS_FILE"
-    echo -e "${GREEN}✓ Removed $CONFIG_DIR and $PINS_FILE${NC}"
+    echo -e "${YELLOW}Purging user configurations, caches, and bookmarks...${NC}"
+    rm -rf "$CONFIG_DIR" "$CACHE_DIR" "$NU_INIT_CACHE" "$PINS_FILE"
+    echo -e "${GREEN}✓ Removed $CONFIG_DIR, $CACHE_DIR, and $PINS_FILE${NC}"
     REMOVED_ANY=true
 else
-    if [ -d "$CONFIG_DIR" ] || [ -f "$PINS_FILE" ]; then
-        echo -e "\n${CYAN}Notice: User configurations preserved in $CONFIG_DIR${NC}"
-        echo -e "To completely wipe configs and bookmarks, re-run with: ${YELLOW}./uninstall.sh --purge${NC}"
+    if [ -d "$CONFIG_DIR" ] || [ -d "$CACHE_DIR" ] || [ -f "$PINS_FILE" ]; then
+        echo -e "\n${CYAN}Notice: User configurations/caches preserved in $CONFIG_DIR and $CACHE_DIR${NC}"
+        echo -e "To completely purge configs, caches, and bookmarks, re-run with: ${YELLOW}./uninstall.sh --purge${NC}"
     fi
 fi
 

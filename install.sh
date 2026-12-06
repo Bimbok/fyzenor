@@ -47,7 +47,7 @@ for arg in "$@"; do
             echo -e "  ${YELLOW}--stable${NC}       Install / update Stable channel (default, v4.3.0 on main branch)"
             echo -e "  ${YELLOW}--beta${NC}         Install / update Beta channel (development preview on beta branch)"
             echo -e "  ${YELLOW}--uninstall${NC}    Uninstall Fyzenor binary, symlink, desktop entry, and icons"
-            echo -e "  ${YELLOW}--purge${NC}        When used with --uninstall, also delete ~/.config/fyzenor and ~/.fm_pins"
+            echo -e "  ${YELLOW}--purge${NC}        When used with --uninstall, also delete ~/.config/fyzenor, ~/.cache/fyzenor, and ~/.fm_pins"
             echo -e "  ${YELLOW}-h, --help${NC}     Show this help message"
             exit 0
             ;;
@@ -76,6 +76,8 @@ else
 fi
 
 CONFIG_DIR="$HOME/.config/fyzenor"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/fyzenor"
+NU_INIT_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/fyzenor-init.nu"
 PINS_FILE="$HOME/.fm_pins"
 
 # Helper function to run commands with/without sudo
@@ -137,16 +139,16 @@ if [ "$ACTION" = "uninstall" ]; then
         REMOVED_ANY=true
     fi
 
-    # 5. Handle user configurations and bookmarks
+    # 5. Handle user configurations, caches, and bookmarks
     if $PURGE; then
-        echo -e "${YELLOW}Purging user configuration and bookmarks...${NC}"
-        rm -rf "$CONFIG_DIR" "$PINS_FILE"
-        echo -e "${GREEN}✓ Removed $CONFIG_DIR and $PINS_FILE${NC}"
+        echo -e "${YELLOW}Purging user configuration, caches, and bookmarks...${NC}"
+        rm -rf "$CONFIG_DIR" "$CACHE_DIR" "$NU_INIT_CACHE" "$PINS_FILE"
+        echo -e "${GREEN}✓ Removed $CONFIG_DIR, $CACHE_DIR, and $PINS_FILE${NC}"
         REMOVED_ANY=true
     else
-        if [ -d "$CONFIG_DIR" ] || [ -f "$PINS_FILE" ]; then
-            echo -e "\n${CYAN}Notice: User configurations preserved in $CONFIG_DIR${NC}"
-            echo -e "To completely purge configs and bookmarks, re-run with: ${YELLOW}./install.sh --uninstall --purge${NC}"
+        if [ -d "$CONFIG_DIR" ] || [ -d "$CACHE_DIR" ] || [ -f "$PINS_FILE" ]; then
+            echo -e "\n${CYAN}Notice: User configurations/caches preserved in $CONFIG_DIR and $CACHE_DIR${NC}"
+            echo -e "To completely purge configs, caches, and bookmarks, re-run with: ${YELLOW}./install.sh --uninstall --purge${NC}"
         fi
     fi
 
@@ -169,13 +171,16 @@ check_dep() {
 # Function to check Lua development library / headers
 check_lua_dev() {
     if pkg-config --exists lua 2>/dev/null || \
+       pkg-config --exists lua5.5 2>/dev/null || \
+       pkg-config --exists lua-5.5 2>/dev/null || \
        pkg-config --exists lua5.4 2>/dev/null || \
        pkg-config --exists lua-5.4 2>/dev/null || \
        pkg-config --exists lua5.3 2>/dev/null || \
        pkg-config --exists lua-5.3 2>/dev/null; then
         return 0
     fi
-    if [ -f /usr/include/lua.h ] || [ -f /usr/include/lua5.4/lua.h ] || [ -f /usr/include/lua5.3/lua.h ] || \
+    if [ -f /usr/include/lua.h ] || [ -f /usr/include/lua5.5/lua.h ] || \
+       [ -f /usr/include/lua5.4/lua.h ] || [ -f /usr/include/lua5.3/lua.h ] || \
        [ -f /usr/local/include/lua.h ] || [ -f "${PREFIX_PATH}/include/lua.h" ]; then
         return 0
     fi
@@ -212,7 +217,7 @@ print_distro_instructions() {
     elif check_dep "brew"; then
         echo -e "  ${GREEN}brew install cmake ncurses lua ffmpeg zip bat ripgrep fzf poppler${NC}"
     else
-        echo -e "  Please install C++17 compiler, cmake, libncursesw development files, and lua 5.3/5.4 development headers."
+        echo -e "  Please install C++17 compiler, cmake, libncursesw development files, and lua 5.3/5.4/5.5 development headers."
     fi
     echo ""
 }
@@ -375,6 +380,13 @@ NPROC=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)
 
 if cmake .. && cmake --build . -j"$NPROC"; then
     echo -e "${GREEN}✓ Compilation successful using $NPROC parallel jobs!${NC}"
+    if command -v ctest &>/dev/null; then
+        ctest --output-on-failure || {
+            echo -e "${RED}Unit tests failed.${NC}"
+            exit 1
+        }
+        echo -e "${GREEN}✓ Unit tests passed!${NC}"
+    fi
     cd ..
 else
     echo -e "${RED}Compilation failed.${NC}"
@@ -507,6 +519,8 @@ EOF
 [general]
 show_hidden = false
 sort_mode = "name"
+view_mode = "columns"
+grid_thumbnails = true
 
 [layout]
 parent_width = 0.18
@@ -557,4 +571,19 @@ echo -e "${GREEN}╚════════════════════
 echo -e "🚀 Run ${BOLD}${YELLOW}fyzenor${NC} or shortcut ${BOLD}${YELLOW}fm${NC} to start."
 echo -e "ℹ️  Version: ${BLUE}$("$INSTALL_PATH" --version 2>/dev/null || echo "v4.3.0")${NC}"
 echo -e "⚙️  Config directory: ${BLUE}$CONFIG_DIR${NC}"
+USER_SHELL=$(basename "${SHELL:-bash}")
+case "$USER_SHELL" in
+    fish)
+        echo -e "🐚 Auto-cd shell wrapper (Fish): ${YELLOW}fyzenor --shell-init fish | source${NC}"
+        ;;
+    zsh)
+        echo -e "🐚 Auto-cd shell wrapper (Zsh):  ${YELLOW}eval \"\$(fyzenor --shell-init zsh)\"${NC}"
+        ;;
+    nu|nushell)
+        echo -e "🐚 Auto-cd shell wrapper (Nu):   ${YELLOW}fyzenor --shell-init nu | save -f ~/.cache/fyzenor-init.nu${NC}"
+        ;;
+    *)
+        echo -e "🐚 Auto-cd shell wrapper (Bash): ${YELLOW}eval \"\$(fyzenor --shell-init bash)\"${NC}"
+        ;;
+esac
 echo -e "🗑️  To uninstall at any time: ${YELLOW}./uninstall.sh${NC} (or ./install.sh --uninstall)\n"

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="fyzenor.png" alt="Fyzenor Logo" width="120" />
+<img src="banner.png" alt="Fyzenor Banner" width="100%" />
 
 # Fyzenor
 
@@ -28,16 +28,11 @@ Exhaustive reference guides, TOML configuration schemas, Lua API specifications,
 ## Preview
 
 <p align="center">
-  <img src="Sample/1.png" width="49%" alt="Main 3-Pane Interface" />
+  <img src="Sample/1.png" width="100%" alt="Main 3-Pane Interface" />
+</p>
+<p align="center">
   <img src="Sample/2.png" width="49%" alt="Kitty Graphics Media Preview" />
-</p>
-<p align="center">
-  <img src="Sample/3.png" width="49%" alt="Syntax Highlighted Code Preview" />
-  <img src="Sample/4.png" width="49%" alt="2D Grid & Media View" />
-</p>
-<p align="center">
-  <img src="Sample/5.png" width="49%" alt="Visual Disk Usage Analyzer" />
-  <img src="Sample/6.png" width="49%" alt="Dual-Pane & Modals" />
+  <img src="Sample/3.png" width="49%" alt="Visual Disk Usage Analyzer" />
 </p>
 
 ---

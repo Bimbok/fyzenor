@@ -319,6 +319,7 @@ public:
 
   // --- Directory Item Count Cache (Bounded, skips slow virtual mounts) ---
   uintmax_t getCachedDirItemCount(const fs::path& dirPath);
+  uintmax_t resolveEntrySize(const FileEntry& entry, bool* outIsCalculating = nullptr);
 
   // --- Async Size Worker Function ---
   void processSizeQueue();
@@ -498,6 +499,18 @@ public:
                 const std::set<fs::path>& paneMultiSelection, bool paneIsSearching,
                 bool paneIsTrashMode, bool hasFocus, bool paneIsDiskUsageMode = false);
 
+  void drawGridCard(WINDOW* win, const FileEntry& file, int cx, int cy, int cardW,
+                    bool isSelected, bool isMultiSelected);
+
+  void drawGridDirectoryWatermark(WINDOW* win, const fs::path& panePath,
+                                  const std::vector<FileEntry>& paneFiles, const GridLayout& gl,
+                                  size_t fileRows, int mx, int my);
+
+  void drawGridInspector(WINDOW* win, const std::vector<FileEntry>& paneFiles,
+                         size_t safeSelectedIndex, const std::set<fs::path>& paneMultiSelection,
+                         const GridLayout& gl, size_t paneGridScrollRow, int mx, int my,
+                         bool hasFocus);
+
   void drawGridPane(WINDOW* win, const fs::path& panePath, const std::vector<FileEntry>& paneFiles,
                     size_t paneSelectedIndex, size_t& paneGridScrollRow,
                     const std::set<fs::path>& paneMultiSelection, bool paneIsSearching,
@@ -519,6 +532,9 @@ public:
   std::string resolveMtpPath(uid_t uid, const std::string& host);
 
   std::vector<DeviceInfo> detectDevices();
+
+  void runGioMountCommand(const std::string& startMsg, const std::string& okMsg,
+                          const std::string& failPrefix, const std::string& cmd);
 
   void mountDevice(const DeviceInfo& dev);
 

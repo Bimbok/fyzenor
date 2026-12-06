@@ -1619,3 +1619,27 @@ void FileManager::handleRefresh() {
   setStatus("Refreshed theme & screen");
 }
 
+uintmax_t FileManager::resolveEntrySize(const FileEntry& entry, bool* outIsCalculating) {
+  if (outIsCalculating) {
+    *outIsCalculating = false;
+  }
+  if (!entry.is_directory) {
+    return entry.size;
+  }
+  if (entry.path.string().find("/gvfs/") != std::string::npos) {
+    return 0;
+  }
+  if (entry.size != SIZE_CALCULATING) {
+    return entry.size;
+  }
+  std::lock_guard<std::mutex> cLock(cacheMutex);
+  auto it = dirSizeCache.find(entry.path.string());
+  if (it != dirSizeCache.end()) {
+    return it->second;
+  }
+  if (outIsCalculating) {
+    *outIsCalculating = true;
+  }
+  return 0;
+}
+

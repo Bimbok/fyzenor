@@ -834,19 +834,7 @@ void FileManager::handleRename() {
 
     suspendTerminal();
 
-    const char* editor = getenv("EDITOR");
-    if (!editor)
-      editor = getenv("VISUAL");
-    if (!editor) {
-      if (isCommandAvailable("nvim"))
-        editor = "nvim";
-      else if (isCommandAvailable("nano"))
-        editor = "nano";
-      else
-        editor = "vi";
-    }
-
-    std::string cmd = std::string(editor) + " " + escapeShellArg(tempFile.string());
+    std::string cmd = getPreferredEditor() + " " + escapeShellArg(tempFile.string());
     int res = system(cmd.c_str());
     (void)res;
 
@@ -1866,34 +1854,42 @@ std::vector<FileManager::DeviceInfo> FileManager::detectDevices() {
   return devices;
 }
 
+void FileManager::runGioMountCommand(const std::string& startMsg, const std::string& okMsg,
+                                     const std::string& failPrefix, const std::string& cmd) {
+  setStatus(startMsg);
+  FILE* p = popen(cmd.c_str(), "r");
+  if (!p) {
+    setStatus(failPrefix + "Failed to run gio");
+    return;
+  }
+  char buf[256];
+  std::string err;
+  while (fgets(buf, sizeof(buf), p)) {
+    err += buf;
+  }
+  int status = pclose(p);
+  if (status == 0) {
+    setStatus(okMsg);
+  } else {
+    while (!err.empty() && (err.back() == '\n' || err.back() == '\r'))
+      err.pop_back();
+    if (err.empty())
+      err = "Process exited with code " + std::to_string(status);
+    setStatus(failPrefix + err);
+  }
+}
+
 void FileManager::mountDevice(const FileManager::DeviceInfo& dev) {
   std::string cmd;
   if (!dev.unixDevice.empty()) {
-    cmd = "gio mount -d " + dev.unixDevice + " 2>&1";
+    cmd = "gio mount -d " + escapeShellArg(dev.unixDevice) + " 2>&1";
   } else if (!dev.activationRoot.empty()) {
-    cmd = "gio mount " + dev.activationRoot + " 2>&1";
+    cmd = "gio mount " + escapeShellArg(dev.activationRoot) + " 2>&1";
   } else {
     return;
   }
-  setStatus("Mounting " + dev.name + "...");
-  FILE* p = popen(cmd.c_str(), "r");
-  if (p) {
-    char buf[256];
-    std::string err;
-    while (fgets(buf, sizeof(buf), p)) {
-      err += buf;
-    }
-    int status = pclose(p);
-    if (status == 0) {
-      setStatus("Mounted " + dev.name);
-    } else {
-      while (!err.empty() && (err.back() == '\n' || err.back() == '\r'))
-        err.pop_back();
-      if (err.empty())
-        err = "Process exited with code " + std::to_string(status);
-      setStatus("Mount failed: " + err);
-    }
-  }
+  runGioMountCommand("Mounting " + dev.name + "...", "Mounted " + dev.name,
+                     "Mount failed: ", cmd);
 }
 
 void FileManager::unmountDevice(const FileManager::DeviceInfo& dev) {
@@ -1905,25 +1901,8 @@ void FileManager::unmountDevice(const FileManager::DeviceInfo& dev) {
   } else {
     return;
   }
-  std::string cmd = "gio mount -u \"" + target + "\" 2>&1";
-  setStatus("Unmounting " + dev.name + "...");
-  FILE* p = popen(cmd.c_str(), "r");
-  if (p) {
-    char buf[256];
-    std::string err;
-    while (fgets(buf, sizeof(buf), p)) {
-      err += buf;
-    }
-    int status = pclose(p);
-    if (status == 0) {
-      setStatus("Unmounted " + dev.name);
-    } else {
-      while (!err.empty() && (err.back() == '\n' || err.back() == '\r'))
-        err.pop_back();
-      if (err.empty())
-        err = "Process exited with code " + std::to_string(status);
-      setStatus("Unmount failed: " + err);
-    }
-  }
+  std::string cmd = "gio mount -u " + escapeShellArg(target) + " 2>&1";
+  runGioMountCommand("Unmounting " + dev.name + "...", "Unmounted " + dev.name,
+                     "Unmount failed: ", cmd);
 }
 

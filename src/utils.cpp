@@ -1659,4 +1659,21 @@ std::string getShellInitScript(const std::string& shellName) {
   return "";
 }
 
+std::string getPreferredEditor() {
+  const char* editor = getenv("EDITOR");
+  if (!editor || !*editor) {
+    editor = getenv("VISUAL");
+  }
+  if (editor && *editor) {
+    return std::string(editor);
+  }
+  if (isCommandAvailable("nvim")) {
+    return "nvim";
+  }
+  if (isCommandAvailable("nano")) {
+    return "nano";
+  }
+  return "vi";
+}
+
 

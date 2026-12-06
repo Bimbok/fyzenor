@@ -172,6 +172,7 @@ static void testShellInitScripts() {
 
   TEST_CHECK(getShellInitScript("unknown").empty());
   TEST_CHECK(getShellInitScript("").empty());
+  TEST_CHECK(!getPreferredEditor().empty());
 }
 
 int main() {

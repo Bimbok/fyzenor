@@ -23,6 +23,19 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+namespace {
+std::string formatPaneFolderTitle(const fs::path& panePath, int maxTitleW) {
+  std::string filename = panePath.filename().string();
+  if (maxTitleW < 5) maxTitleW = 5;
+  int maxFilenameW = maxTitleW - 6; // Subtracting " 󰉖 " and " "
+  if (maxFilenameW < 3) maxFilenameW = 3;
+  if ((int)utf8_length(filename) > maxFilenameW) {
+    filename = utf8_safe_truncate(filename, std::max(1, maxFilenameW - 3));
+  }
+  return " 󰉖 " + filename + " ";
+}
+} // namespace
+
 int FileManager::get_or_create_color_pair(short fg, short bg) {
   static std::map<std::pair<short, short>, int> pairCache;
   static int nextPairId = 110;
@@ -725,18 +738,10 @@ void FileManager::drawPane(WINDOW* win, const fs::path& panePath, const std::vec
   int pendingDirSizes = 0;
   if (paneIsDiskUsageMode) {
     for (const auto& f : paneFiles) {
-      uintmax_t s = f.size;
-      if (f.is_directory) {
-        if (s == SIZE_CALCULATING) {
-          std::lock_guard<std::mutex> cLock(cacheMutex);
-          auto it = dirSizeCache.find(f.path.string());
-          if (it != dirSizeCache.end()) {
-            s = it->second;
-          } else {
-            pendingDirSizes++;
-            s = 0;
-          }
-        }
+      bool isCalc = false;
+      uintmax_t s = resolveEntrySize(f, &isCalc);
+      if (isCalc) {
+        pendingDirSizes++;
       }
       totalDirSize += s;
       if (s > maxItemSize) {
@@ -763,26 +768,13 @@ void FileManager::drawPane(WINDOW* win, const fs::path& panePath, const std::vec
     if (maxTitleW < 5)
       maxTitleW = 5;
     if ((int)usageTitle.length() > maxTitleW) {
-      usageTitle = utf8_safe_truncate(usageTitle, maxTitleW - 3) + "... ";
+      usageTitle = utf8_safe_truncate(usageTitle, std::max(1, maxTitleW - 3)) + " ";
     }
     wattron(win, A_BOLD | COLOR_PAIR(3));
     mvwprintw(win, 0, 2, "%s", usageTitle.c_str());
     wattroff(win, A_BOLD | COLOR_PAIR(3));
   } else {
-    std::string title = " 󰉖 " + panePath.filename().string() + " ";
-    int maxTitleW = getmaxx(win) - 4;
-    if (maxTitleW < 5)
-      maxTitleW = 5;
-    if ((int)title.length() > maxTitleW) {
-      std::string filename = panePath.filename().string();
-      int maxFilenameW = maxTitleW - 6; // Subtracting " 󰉖 " and " "
-      if (maxFilenameW < 3)
-        maxFilenameW = 3;
-      if ((int)filename.length() > maxFilenameW) {
-        filename = utf8_safe_truncate(filename, maxFilenameW - 3) + "...";
-      }
-      title = " 󰉖 " + filename + " ";
-    }
+    std::string title = formatPaneFolderTitle(panePath, getmaxx(win) - 4);
     mvwprintw(win, 0, 2, "%s", title.c_str());
   }
   wattroff(win, A_BOLD | COLOR_PAIR(1));
@@ -877,22 +869,8 @@ void FileManager::drawPane(WINDOW* win, const fs::path& panePath, const std::vec
     }
 
     std::string sz;
-    uintmax_t curSize = file.size;
     bool isCalc = false;
-    if (file.is_directory) {
-      if (file.path.string().find("/gvfs/") != std::string::npos) {
-        curSize = 0;
-      } else if (curSize == SIZE_CALCULATING) {
-        std::lock_guard<std::mutex> cLock(cacheMutex);
-        auto it = dirSizeCache.find(file.path.string());
-        if (it != dirSizeCache.end()) {
-          curSize = it->second;
-        } else {
-          isCalc = true;
-          curSize = 0;
-        }
-      }
-    }
+    uintmax_t curSize = resolveEntrySize(file, &isCalc);
 
     if (paneIsDiskUsageMode || sortMode == SortMode::SIZE) {
       if (file.is_directory) {
@@ -1178,10 +1156,509 @@ void FileManager::drawPane(WINDOW* win, const fs::path& panePath, const std::vec
   wnoutrefresh(win);
 }
 
-void FileManager::drawGridPane(WINDOW* win, const fs::path& panePath, const std::vector<FileEntry>& paneFiles,
-                  size_t paneSelectedIndex, size_t& paneGridScrollRow,
-                  const std::set<fs::path>& paneMultiSelection, bool paneIsSearching,
-                  bool paneIsTrashMode, bool hasFocus, bool paneIsDiskUsageMode) {
+void FileManager::drawGridCard(WINDOW* win, const FileEntry& file, int cx, int cy, int cardW,
+                               bool isSelected, bool isMultiSelected) {
+  bool inClipboard = false;
+  for (const auto& p : clipboard.paths) {
+    if (p == file.path) {
+      inClipboard = true;
+      break;
+    }
+  }
+  bool isDimmed = inClipboard && clipboard.isCut && !isSelected;
+
+  FileStyle style =
+      getFileStyle(file.name, file.extension, file.is_directory, file.is_empty_directory);
+  if (file.is_symlink) {
+    style.icon = ICON_LINK;
+  }
+  int finalPair = getFinalPair(style.pair, false, false);
+  int selPair = getFinalPair(style.pair, true, false);
+
+  int borderPair = isSelected ? 18 : (isMultiSelected ? 9 : 15);
+  int borderAttr = COLOR_PAIR(borderPair);
+  if (isSelected || isMultiSelected) {
+    borderAttr |= A_BOLD;
+  }
+  if (isDimmed) {
+    borderAttr |= A_DIM;
+  }
+
+  std::string extLower = file.extension;
+  std::transform(extLower.begin(), extLower.end(), extLower.begin(), ::tolower);
+  bool isImg = (IMAGE_EXTS.count(extLower) > 0);
+  bool isVid = (VIDEO_EXTS.count(extLower) > 0);
+  bool isMedia = (isImg || isVid);
+  int innerW = cardW - 2;
+  int thumbW = 14;
+  int thumbH = 4;
+  bool canShowThumb = configGridThumbnails && (innerW >= thumbW);
+  bool hasThumbnail = false;
+  std::string thumbB64;
+  std::vector<std::string> thumbLines;
+
+  if (isMedia && canShowThumb) {
+    std::string fPath = file.path.string();
+    std::lock_guard<std::mutex> tLock(gridThumbnailMutex);
+    auto it = gridThumbnailMap.find(fPath);
+    if (it != gridThumbnailMap.end()) {
+      if (it->second.isReady) {
+        hasThumbnail = true;
+        thumbB64 = it->second.b64Data;
+        thumbLines = it->second.lines;
+      }
+    } else if (gridThumbnailPending.find(fPath) == gridThumbnailPending.end()) {
+      gridThumbnailPending.insert(fPath);
+      gridThumbnailQueue.push_back(fPath);
+      gridThumbnailCv.notify_one();
+    }
+  }
+
+  // Row 0: Top card border
+  wattron(win, borderAttr);
+  mvwprintw(win, cy, cx, "%s", isSelected ? "╔" : "╭");
+  for (int b = 1; b < cardW - 1; ++b) {
+    wprintw(win, "%s", isSelected ? "═" : "─");
+  }
+  wprintw(win, "%s", isSelected ? "╗" : "╮");
+  wattroff(win, borderAttr);
+
+  if (isVid && cardW >= 8) {
+    wattron(win, COLOR_PAIR(style.pair) | A_BOLD);
+    mvwprintw(win, cy, cx + 2, "");
+    wattroff(win, COLOR_PAIR(style.pair) | A_BOLD);
+  }
+
+  if (isSelected && cardW >= 8) {
+    int diamondX = cx + cardW / 2;
+    if (isVid && diamondX <= cx + 3) {
+      diamondX = cx + 5;
+    }
+    if (!isMultiSelected || diamondX < cx + cardW - 6) {
+      wattron(win, COLOR_PAIR(18) | A_BOLD);
+      mvwprintw(win, cy, diamondX, "◆");
+      wattroff(win, COLOR_PAIR(18) | A_BOLD);
+    }
+  }
+
+  if (isMultiSelected && cardW >= 8) {
+    wattron(win, COLOR_PAIR(9) | A_BOLD);
+    mvwprintw(win, cy, cx + cardW - 5, "[✔]");
+    wattroff(win, COLOR_PAIR(9) | A_BOLD);
+  }
+
+  // Rows 1-4: Left & Right border + inner space clearing
+  int innerPair = (isSelected && !hasThumbnail) ? selPair : 0;
+  int innerAttr = innerPair ? COLOR_PAIR(innerPair) : 0;
+
+  for (int cr = 1; cr <= 4; ++cr) {
+    wattron(win, borderAttr);
+    mvwprintw(win, cy + cr, cx, "%s", isSelected ? "║" : "│");
+    mvwprintw(win, cy + cr, cx + cardW - 1, "%s", isSelected ? "║" : "│");
+    wattroff(win, borderAttr);
+
+    if (innerAttr) wattron(win, innerAttr);
+    for (int s = 0; s < innerW; ++s) {
+      mvwaddch(win, cy + cr, cx + 1 + s, ' ');
+    }
+    if (innerAttr) wattroff(win, innerAttr);
+  }
+
+  if (hasThumbnail) {
+    int thumbX = cx + 1 + (innerW > thumbW ? (innerW - thumbW) / 2 : 0);
+    if (!thumbB64.empty()) {
+      int winY, winX;
+      getbegyx(win, winY, winX);
+      int termY = winY + cy + 1 + 1;
+      int termX = winX + thumbX + 1;
+      uint32_t imgId = 100 + (uint32_t)visibleGridKittyItems.size();
+      visibleGridKittyItems.push_back({thumbB64, termY, termX, thumbW, thumbH, imgId});
+    } else {
+      for (size_t l = 0; l < thumbLines.size() && (int)l < thumbH; ++l) {
+        wprintw_ansi(win, cy + 1 + (int)l, thumbX, thumbLines[l], thumbW);
+      }
+    }
+  } else {
+    // Row 2: Icon line (centered)
+    size_t iconLen = utf8_length(style.icon);
+    int iconX = cx + 1 + (innerW > (int)iconLen ? (innerW - (int)iconLen) / 2 : 0);
+    int iconPair = isSelected ? selPair : style.pair;
+    wattron(win, COLOR_PAIR(iconPair) | A_BOLD);
+    if (isDimmed) wattron(win, A_DIM);
+    mvwprintw(win, cy + 2, iconX, "%s", style.icon);
+    wattroff(win, COLOR_PAIR(iconPair) | A_BOLD);
+    if (isDimmed) wattroff(win, A_DIM);
+
+    // Row 3: Secondary info line (centered)
+    std::string infoStr;
+    if (file.is_directory) {
+      if (file.is_empty_directory) {
+        infoStr = "empty";
+      } else {
+        bool isCalc = false;
+        uintmax_t dsz = resolveEntrySize(file, &isCalc);
+        infoStr = (!isCalc && dsz > 0) ? formatSize(dsz) : "folder";
+      }
+    } else {
+      infoStr = formatSize(file.size);
+    }
+    std::string dispInfo = utf8_safe_truncate(infoStr, innerW);
+    int infoX = cx + 1 +
+                (innerW > (int)utf8_length(dispInfo) ? (innerW - (int)utf8_length(dispInfo)) / 2
+                                                     : 0);
+    int infoPair = isSelected ? selPair : 2;
+    wattron(win, COLOR_PAIR(infoPair) | (isSelected ? A_BOLD : A_DIM));
+    mvwprintw(win, cy + 3, infoX, "%s", dispInfo.c_str());
+    wattroff(win, COLOR_PAIR(infoPair) | (isSelected ? A_BOLD : A_DIM));
+  }
+
+  // Row 5: Filename line
+  wattron(win, borderAttr);
+  mvwprintw(win, cy + 5, cx, "%s", isSelected ? "║" : "│");
+  mvwprintw(win, cy + 5, cx + cardW - 1, "%s", isSelected ? "║" : "│");
+  wattroff(win, borderAttr);
+
+  int namePair = isSelected ? selPair : finalPair;
+  int nameAttr = COLOR_PAIR(namePair) | (isSelected ? A_BOLD : 0);
+
+  wattron(win, nameAttr);
+  for (int s = 0; s < innerW; ++s) {
+    mvwaddch(win, cy + 5, cx + 1 + s, ' ');
+  }
+  std::string dispName = utf8_safe_truncate_middle(file.name, innerW);
+  std::string selDisp = dispName;
+  if (isSelected && (int)utf8_length(dispName) + 4 <= innerW) {
+    selDisp = "▸ " + dispName + " ◂";
+  } else if (isSelected && (int)utf8_length(dispName) + 2 <= innerW) {
+    selDisp = "▸" + dispName + "◂";
+  }
+  int nameX = cx + 1 +
+              (innerW > (int)utf8_length(selDisp) ? (innerW - (int)utf8_length(selDisp)) / 2 : 0);
+  if (isDimmed) wattron(win, A_DIM);
+  mvwprintw(win, cy + 5, nameX, "%s", selDisp.c_str());
+  if (isDimmed) wattroff(win, A_DIM);
+  wattroff(win, nameAttr);
+
+  // Row 6: Bottom card border
+  wattron(win, borderAttr);
+  mvwprintw(win, cy + 6, cx, "%s", isSelected ? "╚" : "╰");
+  for (int b = 1; b < cardW - 1; ++b) {
+    wprintw(win, "%s", isSelected ? "═" : "─");
+  }
+  wprintw(win, "%s", isSelected ? "╝" : "╯");
+  wattroff(win, borderAttr);
+}
+
+void FileManager::drawGridDirectoryWatermark(WINDOW* win, const fs::path& panePath,
+                                             const std::vector<FileEntry>& paneFiles,
+                                             const GridLayout& gl, size_t fileRows, int mx,
+                                             int my) {
+  int inspY = my - 1 - gl.inspH;
+  int lastCardBottomY = gl.startY + (int)fileRows * (gl.cardH + gl.gapY) - gl.gapY;
+  int emptyGap = inspY - lastCardBottomY;
+  if (emptyGap < 5)
+    return;
+
+  uintmax_t totalDirSize = 0;
+  int folderCount = 0;
+  int docCount = 0;
+  int mediaCount = 0;
+  int codeCount = 0;
+
+  for (const auto& fe : paneFiles) {
+    if (fe.is_directory) {
+      folderCount++;
+    } else {
+      totalDirSize += fe.size;
+      std::string ext = fe.extension;
+      std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+      if (IMAGE_EXTS.count(ext) || VIDEO_EXTS.count(ext) || AUDIO_EXTS.count(ext)) {
+        mediaCount++;
+      } else if (DOCUMENTATION_EXTS.count(ext)) {
+        docCount++;
+      } else if (CORE_EXTS.count(ext) || FRONTEND_EXTS.count(ext) || SCRIPTS_EXTS.count(ext)) {
+        codeCount++;
+      }
+    }
+  }
+
+  std::string dName = panePath.filename().string();
+  if (dName.empty()) dName = "Directory";
+  std::string statLine1 = "󰉖  " + dName + "  •  " + std::to_string(paneFiles.size()) + " items";
+  if (totalDirSize > 0) {
+    statLine1 += "  •  " + formatSize(totalDirSize);
+  }
+
+  std::vector<std::string> parts;
+  if (folderCount > 0)
+    parts.push_back(std::to_string(folderCount) + " folder" + (folderCount == 1 ? "" : "s"));
+  if (mediaCount > 0)
+    parts.push_back(std::to_string(mediaCount) + " media");
+  if (docCount > 0)
+    parts.push_back(std::to_string(docCount) + " document" + (docCount == 1 ? "" : "s"));
+  if (codeCount > 0)
+    parts.push_back(std::to_string(codeCount) + " code file" + (codeCount == 1 ? "" : "s"));
+
+  std::string statLine2;
+  for (size_t pi = 0; pi < parts.size(); ++pi) {
+    if (pi > 0) statLine2 += "  •  ";
+    statLine2 += parts[pi];
+  }
+
+  int midY = lastCardBottomY + emptyGap / 2;
+  int l1X = std::max(2, (mx - (int)utf8_length(statLine1)) / 2);
+  wattron(win, COLOR_PAIR(6) | A_DIM);
+  mvwprintw(win, midY - (statLine2.empty() ? 0 : 1), l1X, "%s", statLine1.c_str());
+  if (!statLine2.empty()) {
+    int l2X = std::max(2, (mx - (int)utf8_length(statLine2)) / 2);
+    mvwprintw(win, midY + 1, l2X, "%s", statLine2.c_str());
+  }
+  wattroff(win, COLOR_PAIR(6) | A_DIM);
+}
+
+void FileManager::drawGridInspector(WINDOW* win, const std::vector<FileEntry>& paneFiles,
+                                    size_t safeSelectedIndex,
+                                    const std::set<fs::path>& paneMultiSelection,
+                                    const GridLayout& gl, size_t paneGridScrollRow, int mx, int my,
+                                    bool hasFocus) {
+  int inspY = my - 1 - gl.inspH;
+  int borderPair = hasFocus ? 18 : 6;
+  int borderAttr = COLOR_PAIR(borderPair) | (hasFocus ? A_BOLD : 0);
+
+  wattron(win, borderAttr);
+  mvwaddstr(win, inspY, 0, "├");
+  for (int x = 1; x < mx - 1; ++x) {
+    mvwaddstr(win, inspY, x, "─");
+  }
+  mvwaddstr(win, inspY, mx - 1, "┤");
+  wattroff(win, borderAttr);
+
+  if (safeSelectedIndex >= paneFiles.size())
+    return;
+
+  const auto& selFile = paneFiles[safeSelectedIndex];
+  FileDetails details = getFileDetails(selFile.path);
+  FileStyle selStyle = getFileStyle(selFile.name, selFile.extension, selFile.is_directory,
+                                    selFile.is_empty_directory);
+  if (selFile.is_symlink) {
+    selStyle.icon = ICON_LINK;
+  }
+
+  // Title badge on divider line (Icon + Filename)
+  std::string nameStr = selFile.name + (selFile.is_directory ? "/" : "");
+  int maxBadgeW = std::max(8, mx - 36);
+  if ((int)utf8_length(nameStr) > maxBadgeW) {
+    nameStr = utf8_safe_truncate(nameStr, std::max(1, maxBadgeW - 3));
+  }
+  wattron(win, COLOR_PAIR(selStyle.pair) | A_BOLD);
+  mvwprintw(win, inspY, 2, " %s ", selStyle.icon);
+  wattroff(win, COLOR_PAIR(selStyle.pair) | A_BOLD);
+
+  wattron(win, COLOR_PAIR(18) | A_BOLD);
+  mvwprintw(win, inspY, 2 + (int)utf8_length(selStyle.icon) + 2, "%s ", nameStr.c_str());
+  wattroff(win, COLOR_PAIR(18) | A_BOLD);
+
+  // Scroll indicator in center of divider line if more items below
+  if ((paneGridScrollRow + gl.visibleRows) * gl.numCols < paneFiles.size()) {
+    wattron(win, COLOR_PAIR(18) | A_BOLD);
+    mvwprintw(win, inspY, (mx - 7) / 2, " ▼ ▼ ▼ ");
+    wattroff(win, COLOR_PAIR(18) | A_BOLD);
+  }
+
+  // Position / Selection badge on right
+  std::string posBadge =
+      " 󰋚 " + std::to_string(safeSelectedIndex + 1) + " of " + std::to_string(paneFiles.size()) + " ";
+  if (!paneMultiSelection.empty()) {
+    posBadge += "• " + std::to_string(paneMultiSelection.size()) + " sel ";
+  }
+  int posPair = paneMultiSelection.empty() ? 18 : 9;
+  wattron(win, COLOR_PAIR(posPair) | A_BOLD);
+  mvwprintw(win, inspY, mx - 2 - (int)utf8_length(posBadge), "%s", posBadge.c_str());
+  wattroff(win, COLOR_PAIR(posPair) | A_BOLD);
+
+  // Clear content lines and draw vertical side borders
+  for (int y = inspY + 1; y < my - 1; ++y) {
+    wattron(win, borderAttr);
+    mvwaddstr(win, y, 0, "│");
+    mvwaddstr(win, y, mx - 1, "│");
+    wattroff(win, borderAttr);
+    for (int x = 1; x < mx - 1; ++x) {
+      mvwaddch(win, y, x, ' ');
+    }
+  }
+
+  // Determine vertical placement of inspector content lines for responsive line spacing
+  int innerH = (my - 1) - (inspY + 1);
+  int line1Y = inspY + 1;
+  int line2Y = -1;
+  int line3Y = -1;
+
+  if (innerH == 2) {
+    line2Y = inspY + 2;
+  } else if (innerH == 3) {
+    line2Y = inspY + 2;
+    line3Y = inspY + 3;
+  } else if (innerH == 4) {
+    line2Y = inspY + 2;
+    line3Y = inspY + 4;
+  } else if (innerH == 5) {
+    line2Y = inspY + 3;
+    line3Y = inspY + 5;
+  } else if (innerH == 6 || innerH == 7) {
+    line1Y = inspY + 2;
+    line2Y = inspY + 4;
+    line3Y = inspY + 6;
+  } else if (innerH > 7) {
+    int pad = (innerH - 5) / 2;
+    line1Y = inspY + 1 + pad;
+    line2Y = line1Y + 2;
+    line3Y = line2Y + 2;
+  }
+
+  // Content Line 1: Type, Dimensions (if image), Size, Date, Permissions
+  if (line1Y > 0 && line1Y < my - 1) {
+    int curX = 2;
+    std::string ext = selFile.extension;
+    std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+
+    uintmax_t dirItemCount = selFile.is_directory ? getCachedDirItemCount(selFile.path) : 0;
+    std::string typeLabel =
+        getFileTypeDescription(selFile.extension, selFile.is_directory, selFile.is_symlink, 0,
+                               dirItemCount);
+
+    wattron(win, COLOR_PAIR(selStyle.pair) | A_BOLD);
+    mvwprintw(win, line1Y, curX, "%s", typeLabel.c_str());
+    wattroff(win, COLOR_PAIR(selStyle.pair) | A_BOLD);
+    curX += (int)utf8_length(typeLabel);
+
+    auto printSeg = [&](const std::string& text, int pair, int attrs) {
+      int textW = (int)utf8_length(text);
+      if (curX + 5 + textW < mx - 2) {
+        wattron(win, COLOR_PAIR(6) | A_DIM);
+        mvwprintw(win, line1Y, curX, "  │  ");
+        wattroff(win, COLOR_PAIR(6) | A_DIM);
+        curX += 5;
+
+        wattron(win, COLOR_PAIR(pair) | attrs);
+        mvwprintw(win, line1Y, curX, "%s", text.c_str());
+        wattroff(win, COLOR_PAIR(pair) | attrs);
+        curX += textW;
+      }
+    };
+
+    int imgW = 0, imgH = 0;
+    if (IMAGE_EXTS.count(ext) && getImageDimensions(selFile.path.string(), imgW, imgH)) {
+      std::string asp = getAspectRatioLabel(imgW, imgH);
+      std::string dimStr = "󰍹 " + std::to_string(imgW) + "×" + std::to_string(imgH);
+      if (!asp.empty()) dimStr += " (" + asp + ")";
+      printSeg(dimStr, 18, A_BOLD);
+    }
+
+    std::string sizeStr;
+    if (selFile.is_directory) {
+      bool isCalc = false;
+      uintmax_t dsz = resolveEntrySize(selFile, &isCalc);
+      sizeStr = (!isCalc && dsz > 0) ? formatSize(dsz)
+                                     : (selFile.is_empty_directory ? "empty" : "folder");
+    } else {
+      sizeStr = formatSize(selFile.size);
+    }
+    printSeg("󰋊 " + sizeStr, 2, A_BOLD);
+
+    std::string dateVal =
+        selFile.modified_time_str.empty() ? details.modifyTime : selFile.modified_time_str;
+    printSeg("󰔠 " + dateVal, 6, 0);
+
+    std::string permSeg = " " + details.permissionsSymbolic;
+    if (!details.ownerName.empty()) permSeg += " (" + details.ownerName + ")";
+    printSeg(permSeg, 6, A_DIM);
+  }
+
+  // Content Line 2: Full Path with Breadcrumb Highlighting
+  if (line2Y > 0 && line2Y < my - 1) {
+    int pX = 2;
+    wattron(win, COLOR_PAIR(18) | A_BOLD);
+    mvwprintw(win, line2Y, pX, " ");
+    wattroff(win, COLOR_PAIR(18) | A_BOLD);
+    pX += 2;
+
+    std::string parentStr = selFile.path.parent_path().string();
+    if (!parentStr.empty() && parentStr.back() != '/') {
+      parentStr += "/";
+    }
+    std::string fileStr = selFile.name + (selFile.is_directory ? "/" : "");
+    if (selFile.is_symlink && !details.symlinkTarget.empty()) {
+      fileStr += " 󰌷 " + details.symlinkTarget;
+    }
+
+    std::string quickTips = "[Enter] Open  [Space] Select  [s] Sort  [V] Columns";
+    int maxPathW = mx - pX - 2;
+    bool showQuickTipsOnLine2 = (line3Y <= 0 && maxPathW > (int)quickTips.length() + 25);
+    if (showQuickTipsOnLine2) {
+      maxPathW -= ((int)quickTips.length() + 4);
+    }
+
+    int fileLen = (int)utf8_length(fileStr);
+    int parentLen = (int)utf8_length(parentStr);
+    if (parentLen + fileLen <= maxPathW) {
+      wattron(win, COLOR_PAIR(6) | A_DIM);
+      mvwprintw(win, line2Y, pX, "%s", parentStr.c_str());
+      wattroff(win, COLOR_PAIR(6) | A_DIM);
+      pX += parentLen;
+
+      wattron(win, COLOR_PAIR(selStyle.pair) | A_BOLD);
+      mvwprintw(win, line2Y, pX, "%s", fileStr.c_str());
+      wattroff(win, COLOR_PAIR(selStyle.pair) | A_BOLD);
+    } else {
+      std::string dispP = utf8_safe_truncate(parentStr + fileStr, maxPathW);
+      wattron(win, COLOR_PAIR(7));
+      mvwprintw(win, line2Y, pX, "%s", dispP.c_str());
+      wattroff(win, COLOR_PAIR(7));
+    }
+
+    if (showQuickTipsOnLine2) {
+      wattron(win, COLOR_PAIR(6) | A_DIM);
+      mvwprintw(win, line2Y, mx - 2 - quickTips.length(), "%s", quickTips.c_str());
+      wattroff(win, COLOR_PAIR(6) | A_DIM);
+    }
+  }
+
+  // Content Line 3: Navigation & Shortcut pills
+  if (line3Y > 0 && line3Y < my - 1) {
+    int tipX = 2;
+    wattron(win, COLOR_PAIR(1) | A_BOLD);
+    mvwprintw(win, line3Y, tipX, "󰌌 Actions: ");
+    wattroff(win, COLOR_PAIR(1) | A_BOLD);
+    tipX += 11;
+
+    auto printPill = [&](const std::string& key, const std::string& label) {
+      if (tipX + (int)key.length() + (int)label.length() + 4 < mx - 2) {
+        wattron(win, COLOR_PAIR(18) | A_BOLD);
+        mvwprintw(win, line3Y, tipX, "[%s]", key.c_str());
+        wattroff(win, COLOR_PAIR(18) | A_BOLD);
+        tipX += (int)key.length() + 2;
+
+        wattron(win, COLOR_PAIR(6));
+        mvwprintw(win, line3Y, tipX, " %s  ", label.c_str());
+        wattroff(win, COLOR_PAIR(6));
+        tipX += (int)label.length() + 3;
+      }
+    };
+
+    printPill("Enter/l", "Open");
+    printPill("Space/v", "Select");
+    printPill("h/Back", "Parent");
+    printPill("s", "Sort");
+    printPill("P", "Pin");
+    printPill("V", "Columns Mode");
+  }
+}
+
+void FileManager::drawGridPane(WINDOW* win, const fs::path& panePath,
+                               const std::vector<FileEntry>& paneFiles,
+                               size_t paneSelectedIndex, size_t& paneGridScrollRow,
+                               const std::set<fs::path>& paneMultiSelection, bool paneIsSearching,
+                               bool paneIsTrashMode, bool hasFocus, bool paneIsDiskUsageMode) {
   if (!win)
     return;
   visibleGridKittyItems.clear();
@@ -1200,28 +1677,17 @@ void FileManager::drawGridPane(WINDOW* win, const fs::path& panePath, const std:
   } else if (paneIsTrashMode) {
     mvwprintw(win, 0, 2, " 󰩹 Trash [GRID] ");
   } else if (paneIsDiskUsageMode) {
-    std::string usageTitle = " 󰈐 Disk Usage [GRID] ";
-    mvwprintw(win, 0, 2, "%s", usageTitle.c_str());
+    mvwprintw(win, 0, 2, " 󰈐 Disk Usage [GRID] ");
   } else {
-    std::string title = " 󰉖 " + panePath.filename().string() + " ";
-    int maxTitleW = getmaxx(win) - 4;
-    if (maxTitleW < 5) maxTitleW = 5;
-    if ((int)title.length() > maxTitleW) {
-      std::string filename = panePath.filename().string();
-      int maxFilenameW = maxTitleW - 6;
-      if (maxFilenameW < 3) maxFilenameW = 3;
-      if ((int)filename.length() > maxFilenameW) {
-        filename = utf8_safe_truncate(filename, maxFilenameW - 3) + "...";
-      }
-      title = " 󰉖 " + filename + " ";
-    }
+    std::string title = formatPaneFolderTitle(panePath, getmaxx(win) - 4);
     mvwprintw(win, 0, 2, "%s", title.c_str());
   }
   wattroff(win, A_BOLD | COLOR_PAIR(1));
 
   // Multi-selection badge and view badge on top border right
   if (!paneMultiSelection.empty()) {
-    std::string rightBadge = " [ MULTI-SELECT: " + std::to_string(paneMultiSelection.size()) + " ] ";
+    std::string rightBadge =
+        " [ MULTI-SELECT: " + std::to_string(paneMultiSelection.size()) + " ] ";
     wattron(win, COLOR_PAIR(9) | A_BOLD | A_REVERSE);
     mvwprintw(win, 0, getmaxx(win) - rightBadge.length() - 2, "%s", rightBadge.c_str());
     wattroff(win, COLOR_PAIR(9) | A_BOLD | A_REVERSE);
@@ -1236,9 +1702,7 @@ void FileManager::drawGridPane(WINDOW* win, const fs::path& panePath, const std:
 
   int my = getmaxy(win);
   int mx = getmaxx(win);
-  int usableH = my - 2;
-  int usableW = mx - 2;
-  if (usableH <= 0 || usableW <= 0) {
+  if (my <= 2 || mx <= 2) {
     wnoutrefresh(win);
     return;
   }
@@ -1258,28 +1722,13 @@ void FileManager::drawGridPane(WINDOW* win, const fs::path& panePath, const std:
   }
 
   GridLayout gl = computeGridLayout(mx, my);
-  int cardW = gl.cardW;
-  int gapX = gl.gapX;
-  int cardH = gl.cardH;
-  int gapY = gl.gapY;
-  int numCols = gl.numCols;
-  int startX = gl.startX;
-  int visibleRows = gl.visibleRows;
-  bool showInspector = gl.showInspector;
-  int inspH = gl.inspH;
-  int startY = gl.startY;
-
-  size_t safeSelectedIndex = paneSelectedIndex;
-  if (safeSelectedIndex >= paneFiles.size()) {
-    safeSelectedIndex = paneFiles.size() - 1;
-  }
-
-  size_t selectedRow = safeSelectedIndex / numCols;
+  size_t safeSelectedIndex = std::min(paneSelectedIndex, paneFiles.size() - 1);
+  size_t selectedRow = safeSelectedIndex / gl.numCols;
   if (selectedRow < paneGridScrollRow) {
     paneGridScrollRow = selectedRow;
   }
-  if (selectedRow >= paneGridScrollRow + visibleRows) {
-    paneGridScrollRow = selectedRow - visibleRows + 1;
+  if (selectedRow >= paneGridScrollRow + gl.visibleRows) {
+    paneGridScrollRow = selectedRow - gl.visibleRows + 1;
   }
 
   // Scroll indicators on window borders
@@ -1288,311 +1737,31 @@ void FileManager::drawGridPane(WINDOW* win, const fs::path& panePath, const std:
     mvwprintw(win, 0, (mx - 7) / 2, " ▲ ▲ ▲ ");
     wattroff(win, COLOR_PAIR(18) | A_BOLD);
   }
-  if ((paneGridScrollRow + visibleRows) * numCols < paneFiles.size()) {
-    if (!showInspector) {
-      wattron(win, COLOR_PAIR(18) | A_BOLD);
-      mvwprintw(win, my - 1, (mx - 7) / 2, " ▼ ▼ ▼ ");
-      wattroff(win, COLOR_PAIR(18) | A_BOLD);
-    }
+  if ((paneGridScrollRow + gl.visibleRows) * gl.numCols < paneFiles.size() && !gl.showInspector) {
+    wattron(win, COLOR_PAIR(18) | A_BOLD);
+    mvwprintw(win, my - 1, (mx - 7) / 2, " ▼ ▼ ▼ ");
+    wattroff(win, COLOR_PAIR(18) | A_BOLD);
   }
 
-  for (int r = 0; r < visibleRows; ++r) {
+  for (int r = 0; r < gl.visibleRows; ++r) {
     size_t fileRow = paneGridScrollRow + r;
-    for (int c = 0; c < numCols; ++c) {
-      size_t fileIdx = fileRow * numCols + c;
+    for (int c = 0; c < gl.numCols; ++c) {
+      size_t fileIdx = fileRow * gl.numCols + c;
       if (fileIdx >= paneFiles.size())
         break;
-      const auto& file = paneFiles[fileIdx];
-      int cx = startX + c * (cardW + gapX);
-      int cy = startY + r * (cardH + gapY);
-
-      if (cy + cardH > my - 1 - inspH)
+      int cx = gl.startX + c * (gl.cardW + gl.gapX);
+      int cy = gl.startY + r * (gl.cardH + gl.gapY);
+      if (cy + gl.cardH > my - 1 - gl.inspH)
         break;
-
-      bool isSelected = (hasFocus && fileIdx == safeSelectedIndex);
-      bool isMultiSelected = paneMultiSelection.count(file.path);
-
-      bool inClipboard = false;
-      for (const auto& p : clipboard.paths) {
-        if (p == file.path) {
-          inClipboard = true;
-          break;
-        }
-      }
-      bool isDimmed = inClipboard && clipboard.isCut && !isSelected;
-
-      FileStyle style = getFileStyle(file.name, file.extension, file.is_directory, file.is_empty_directory);
-      if (file.is_symlink) {
-        style.icon = ICON_LINK;
-      }
-      int finalPair = getFinalPair(style.pair, false, false);
-      int selPair = getFinalPair(style.pair, true, false);
-
-      int borderPair = 15;
-      if (isSelected) {
-        borderPair = 18;
-      } else if (isMultiSelected) {
-        borderPair = 9;
-      }
-
-      int borderAttr = COLOR_PAIR(borderPair);
-      if (isSelected || isMultiSelected) {
-        borderAttr |= A_BOLD;
-      }
-      if (isDimmed) {
-        borderAttr |= A_DIM;
-      }
-
-      std::string extLower = file.extension;
-      std::transform(extLower.begin(), extLower.end(), extLower.begin(), ::tolower);
-      bool isImg = (IMAGE_EXTS.count(extLower) > 0);
-      bool isVid = (VIDEO_EXTS.count(extLower) > 0);
-      bool isMedia = (isImg || isVid);
-      int innerW = cardW - 2;
-      int thumbW = 14;
-      int thumbH = 4;
-      bool canShowThumb = configGridThumbnails && (innerW >= thumbW);
-      bool hasThumbnail = false;
-      std::string thumbB64;
-      std::vector<std::string> thumbLines;
-
-      if (isMedia && canShowThumb) {
-        std::string fPath = file.path.string();
-        std::lock_guard<std::mutex> tLock(gridThumbnailMutex);
-        auto it = gridThumbnailMap.find(fPath);
-        if (it != gridThumbnailMap.end()) {
-          if (it->second.isReady) {
-            hasThumbnail = true;
-            thumbB64 = it->second.b64Data;
-            thumbLines = it->second.lines;
-          }
-        } else {
-          if (gridThumbnailPending.find(fPath) == gridThumbnailPending.end()) {
-            gridThumbnailPending.insert(fPath);
-            gridThumbnailQueue.push_back(fPath);
-            gridThumbnailCv.notify_one();
-          }
-        }
-      }
-
-      // Row 0: Top card border
-      wattron(win, borderAttr);
-      if (isSelected) {
-        mvwprintw(win, cy, cx, "╔");
-        for (int b = 1; b < cardW - 1; ++b) {
-          wprintw(win, "═");
-        }
-        wprintw(win, "╗");
-      } else {
-        mvwprintw(win, cy, cx, "╭");
-        for (int b = 1; b < cardW - 1; ++b) {
-          wprintw(win, "─");
-        }
-        wprintw(win, "╮");
-      }
-      wattroff(win, borderAttr);
-
-      if (isVid && cardW >= 8) {
-        wattron(win, COLOR_PAIR(style.pair) | A_BOLD);
-        mvwprintw(win, cy, cx + 2, "");
-        wattroff(win, COLOR_PAIR(style.pair) | A_BOLD);
-      }
-
-      if (isSelected && cardW >= 8) {
-        int diamondX = cx + cardW / 2;
-        if (isVid && diamondX <= cx + 3) {
-          diamondX = cx + 5;
-        }
-        if (!isMultiSelected || diamondX < cx + cardW - 6) {
-          wattron(win, COLOR_PAIR(18) | A_BOLD);
-          mvwprintw(win, cy, diamondX, "◆");
-          wattroff(win, COLOR_PAIR(18) | A_BOLD);
-        }
-      }
-
-      if (isMultiSelected && cardW >= 8) {
-        wattron(win, COLOR_PAIR(9) | A_BOLD);
-        mvwprintw(win, cy, cx + cardW - 5, "[✔]");
-        wattroff(win, COLOR_PAIR(9) | A_BOLD);
-      }
-
-      // Rows 1-4: Left & Right border + inner space clearing
-      int innerPair = (isSelected && !hasThumbnail) ? selPair : 0;
-      int innerAttr = innerPair ? COLOR_PAIR(innerPair) : 0;
-
-      for (int cr = 1; cr <= 4; ++cr) {
-        wattron(win, borderAttr);
-        mvwprintw(win, cy + cr, cx, "%s", isSelected ? "║" : "│");
-        mvwprintw(win, cy + cr, cx + cardW - 1, "%s", isSelected ? "║" : "│");
-        wattroff(win, borderAttr);
-
-        if (innerAttr) wattron(win, innerAttr);
-        for (int s = 0; s < innerW; ++s) {
-          mvwaddch(win, cy + cr, cx + 1 + s, ' ');
-        }
-        if (innerAttr) wattroff(win, innerAttr);
-      }
-
-      if (hasThumbnail) {
-        int thumbX = cx + 1 + (innerW > thumbW ? (innerW - thumbW) / 2 : 0);
-        if (!thumbB64.empty()) {
-          int winY, winX;
-          getbegyx(win, winY, winX);
-          int termY = winY + cy + 1 + 1; // 1-indexed for terminal (Row 1 of card)
-          int termX = winX + thumbX + 1; // 1-indexed for terminal
-          uint32_t imgId = 100 + (uint32_t)visibleGridKittyItems.size();
-          visibleGridKittyItems.push_back({thumbB64, termY, termX, thumbW, thumbH, imgId});
-        } else {
-          for (size_t l = 0; l < thumbLines.size() && (int)l < thumbH; ++l) {
-            wprintw_ansi(win, cy + 1 + (int)l, thumbX, thumbLines[l], thumbW);
-          }
-        }
-      } else {
-        // Row 2: Icon line (centered)
-        size_t iconLen = utf8_length(style.icon);
-        int iconX = cx + 1 + (innerW > (int)iconLen ? (innerW - (int)iconLen) / 2 : 0);
-        int iconPair = isSelected ? selPair : style.pair;
-        wattron(win, COLOR_PAIR(iconPair) | A_BOLD);
-        if (isDimmed) wattron(win, A_DIM);
-        mvwprintw(win, cy + 2, iconX, "%s", style.icon);
-        wattroff(win, COLOR_PAIR(iconPair) | A_BOLD);
-        if (isDimmed) wattroff(win, A_DIM);
-
-        // Row 3: Secondary info line (centered)
-        std::string infoStr;
-        if (file.is_directory) {
-          if (file.is_empty_directory) {
-            infoStr = "empty";
-          } else {
-            uintmax_t dsz = file.size;
-            if (dsz == SIZE_CALCULATING) {
-              std::lock_guard<std::mutex> cLock(cacheMutex);
-              auto it = dirSizeCache.find(file.path.string());
-              if (it != dirSizeCache.end()) dsz = it->second;
-            }
-            if (dsz != SIZE_CALCULATING && dsz > 0) {
-              infoStr = formatSize(dsz);
-            } else {
-              infoStr = "folder";
-            }
-          }
-        } else {
-          infoStr = formatSize(file.size);
-        }
-        std::string dispInfo = utf8_safe_truncate(infoStr, innerW);
-        int infoX = cx + 1 + (innerW > (int)utf8_length(dispInfo) ? (innerW - (int)utf8_length(dispInfo)) / 2 : 0);
-        int infoPair = isSelected ? selPair : 2;
-        wattron(win, COLOR_PAIR(infoPair) | (isSelected ? A_BOLD : A_DIM));
-        mvwprintw(win, cy + 3, infoX, "%s", dispInfo.c_str());
-        wattroff(win, COLOR_PAIR(infoPair) | (isSelected ? A_BOLD : A_DIM));
-      }
-
-      // Row 5: Filename line
-      wattron(win, borderAttr);
-      mvwprintw(win, cy + 5, cx, "%s", isSelected ? "║" : "│");
-      mvwprintw(win, cy + 5, cx + cardW - 1, "%s", isSelected ? "║" : "│");
-      wattroff(win, borderAttr);
-
-      int namePair = isSelected ? selPair : finalPair;
-      int nameAttr = COLOR_PAIR(namePair) | (isSelected ? A_BOLD : 0);
-
-      wattron(win, nameAttr);
-      for (int s = 0; s < innerW; ++s) {
-        mvwaddch(win, cy + 5, cx + 1 + s, ' ');
-      }
-      std::string dispName = utf8_safe_truncate_middle(file.name, innerW);
-      std::string selDisp = dispName;
-      if (isSelected && (int)utf8_length(dispName) + 4 <= innerW) {
-        selDisp = "▸ " + dispName + " ◂";
-      } else if (isSelected && (int)utf8_length(dispName) + 2 <= innerW) {
-        selDisp = "▸" + dispName + "◂";
-      }
-      int nameX = cx + 1 + (innerW > (int)utf8_length(selDisp) ? (innerW - (int)utf8_length(selDisp)) / 2 : 0);
-      if (isDimmed) wattron(win, A_DIM);
-      mvwprintw(win, cy + 5, nameX, "%s", selDisp.c_str());
-      if (isDimmed) wattroff(win, A_DIM);
-      wattroff(win, nameAttr);
-
-      // Row 6: Bottom card border
-      wattron(win, borderAttr);
-      if (isSelected) {
-        mvwprintw(win, cy + 6, cx, "╚");
-        for (int b = 1; b < cardW - 1; ++b) {
-          wprintw(win, "═");
-        }
-        wprintw(win, "╝");
-      } else {
-        mvwprintw(win, cy + 6, cx, "╰");
-        for (int b = 1; b < cardW - 1; ++b) {
-          wprintw(win, "─");
-        }
-        wprintw(win, "╯");
-      }
-      wattroff(win, borderAttr);
+      drawGridCard(win, paneFiles[fileIdx], cx, cy, gl.cardW,
+                   (hasFocus && fileIdx == safeSelectedIndex),
+                   paneMultiSelection.count(paneFiles[fileIdx].path) > 0);
     }
   }
 
-  // If directory has few items leaving empty space above the inspector,
-  // render a subtle, elegant Directory Overview Watermark in the middle space
-  size_t fileRows = (paneFiles.size() + numCols - 1) / numCols;
-  if (paneGridScrollRow == 0 && fileRows < (size_t)visibleRows && showInspector) {
-    int inspY = my - 1 - inspH;
-    int lastCardBottomY = startY + (int)fileRows * (cardH + gapY) - gapY;
-    int emptyGap = inspY - lastCardBottomY;
-    if (emptyGap >= 5) {
-      uintmax_t totalDirSize = 0;
-      int folderCount = 0;
-      int docCount = 0;
-      int mediaCount = 0;
-      int codeCount = 0;
-
-      for (const auto& fe : paneFiles) {
-        if (fe.is_directory) {
-          folderCount++;
-        } else {
-          totalDirSize += fe.size;
-          std::string ext = fe.extension;
-          std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-          if (IMAGE_EXTS.count(ext) || VIDEO_EXTS.count(ext) || AUDIO_EXTS.count(ext)) {
-            mediaCount++;
-          } else if (ext == ".pdf" || ext == ".doc" || ext == ".docx" || ext == ".md" || ext == ".txt") {
-            docCount++;
-          } else if (ext == ".c" || ext == ".cpp" || ext == ".cc" || ext == ".h" || ext == ".hpp" ||
-                     ext == ".py" || ext == ".rs" || ext == ".go" || ext == ".js" || ext == ".ts") {
-            codeCount++;
-          }
-        }
-      }
-
-      std::string dName = panePath.filename().string();
-      if (dName.empty()) dName = "Directory";
-      std::string statLine1 = "󰉖  " + dName + "  •  " + std::to_string(paneFiles.size()) + " items";
-      if (totalDirSize > 0) {
-        statLine1 += "  •  " + formatSize(totalDirSize);
-      }
-
-      std::vector<std::string> parts;
-      if (folderCount > 0) parts.push_back(std::to_string(folderCount) + " folder" + (folderCount == 1 ? "" : "s"));
-      if (mediaCount > 0) parts.push_back(std::to_string(mediaCount) + " media");
-      if (docCount > 0) parts.push_back(std::to_string(docCount) + " document" + (docCount == 1 ? "" : "s"));
-      if (codeCount > 0) parts.push_back(std::to_string(codeCount) + " code file" + (codeCount == 1 ? "" : "s"));
-
-      std::string statLine2 = "";
-      for (size_t pi = 0; pi < parts.size(); ++pi) {
-        if (pi > 0) statLine2 += "  •  ";
-        statLine2 += parts[pi];
-      }
-
-      int midY = lastCardBottomY + emptyGap / 2;
-      int l1X = std::max(2, (mx - (int)utf8_length(statLine1)) / 2);
-      wattron(win, COLOR_PAIR(6) | A_DIM);
-      mvwprintw(win, midY - (statLine2.empty() ? 0 : 1), l1X, "%s", statLine1.c_str());
-      if (!statLine2.empty()) {
-        int l2X = std::max(2, (mx - (int)utf8_length(statLine2)) / 2);
-        mvwprintw(win, midY + 1, l2X, "%s", statLine2.c_str());
-      }
-      wattroff(win, COLOR_PAIR(6) | A_DIM);
-    }
+  size_t fileRows = (paneFiles.size() + gl.numCols - 1) / gl.numCols;
+  if (paneGridScrollRow == 0 && fileRows < (size_t)gl.visibleRows && gl.showInspector) {
+    drawGridDirectoryWatermark(win, panePath, paneFiles, gl, fileRows, mx, my);
   }
 
   // Redraw window border at the end
@@ -1603,280 +1772,9 @@ void FileManager::drawGridPane(WINDOW* win, const fs::path& panePath, const std:
   drawRoundedBox(win);
   wattroff(win, A_BOLD | COLOR_PAIR(18) | COLOR_PAIR(6));
 
-  // Media & File Details Inspector Footer Bar
-  if (showInspector && inspH >= 2 && !paneFiles.empty()) {
-    int inspY = my - 1 - inspH;
-
-    int borderPair = hasFocus ? 18 : 6;
-    int borderAttr = COLOR_PAIR(borderPair) | (hasFocus ? A_BOLD : 0);
-
-    wattron(win, borderAttr);
-    mvwaddstr(win, inspY, 0, "├");
-    for (int x = 1; x < mx - 1; ++x) {
-      mvwaddstr(win, inspY, x, "─");
-    }
-    mvwaddstr(win, inspY, mx - 1, "┤");
-    wattroff(win, borderAttr);
-
-    if (safeSelectedIndex < paneFiles.size()) {
-      const auto& selFile = paneFiles[safeSelectedIndex];
-      FileDetails details = getFileDetails(selFile.path);
-      FileStyle selStyle = getFileStyle(selFile.name, selFile.extension, selFile.is_directory, selFile.is_empty_directory);
-      if (selFile.is_symlink) {
-        selStyle.icon = ICON_LINK;
-      }
-
-      // Title badge on divider line (Icon + Filename)
-      std::string nameStr = selFile.name + (selFile.is_directory ? "/" : "");
-      int maxBadgeW = mx - 36;
-      if (maxBadgeW < 8) maxBadgeW = 8;
-      if ((int)utf8_length(nameStr) > maxBadgeW) {
-        nameStr = utf8_safe_truncate(nameStr, maxBadgeW - 3) + "...";
-      }
-      wattron(win, COLOR_PAIR(selStyle.pair) | A_BOLD);
-      mvwprintw(win, inspY, 2, " %s ", selStyle.icon);
-      wattroff(win, COLOR_PAIR(selStyle.pair) | A_BOLD);
-
-      wattron(win, COLOR_PAIR(18) | A_BOLD);
-      mvwprintw(win, inspY, 2 + (int)utf8_length(selStyle.icon) + 2, "%s ", nameStr.c_str());
-      wattroff(win, COLOR_PAIR(18) | A_BOLD);
-
-      // Scroll indicator in center of divider line if more items below
-      if ((paneGridScrollRow + visibleRows) * numCols < paneFiles.size()) {
-        wattron(win, COLOR_PAIR(18) | A_BOLD);
-        mvwprintw(win, inspY, (mx - 7) / 2, " ▼ ▼ ▼ ");
-        wattroff(win, COLOR_PAIR(18) | A_BOLD);
-      }
-
-      // Position / Selection badge on right
-      std::string posBadge = " 󰋚 " + std::to_string(safeSelectedIndex + 1) + " of " + std::to_string(paneFiles.size()) + " ";
-      if (!paneMultiSelection.empty()) {
-        posBadge += "• " + std::to_string(paneMultiSelection.size()) + " sel ";
-      }
-      int posPair = paneMultiSelection.empty() ? 18 : 9;
-      wattron(win, COLOR_PAIR(posPair) | A_BOLD);
-      mvwprintw(win, inspY, mx - 2 - (int)utf8_length(posBadge), "%s", posBadge.c_str());
-      wattroff(win, COLOR_PAIR(posPair) | A_BOLD);
-
-      // Clear content lines and draw vertical side borders
-      for (int y = inspY + 1; y < my - 1; ++y) {
-        wattron(win, borderAttr);
-        mvwaddstr(win, y, 0, "│");
-        mvwaddstr(win, y, mx - 1, "│");
-        wattroff(win, borderAttr);
-        for (int x = 1; x < mx - 1; ++x) {
-          mvwaddch(win, y, x, ' ');
-        }
-      }
-
-      // Determine vertical placement of inspector content lines for generous, responsive line spacing
-      int innerH = (my - 1) - (inspY + 1);
-      int line1Y = -1;
-      int line2Y = -1;
-      int line3Y = -1;
-
-      if (innerH <= 1) {
-        line1Y = inspY + 1;
-      } else if (innerH == 2) {
-        line1Y = inspY + 1;
-        line2Y = inspY + 2;
-      } else if (innerH == 3) {
-        line1Y = inspY + 1;
-        line2Y = inspY + 2;
-        line3Y = inspY + 3;
-      } else if (innerH == 4) {
-        line1Y = inspY + 1;
-        line2Y = inspY + 2;
-        line3Y = inspY + 4; // 1 blank line before actions
-      } else if (innerH == 5) {
-        // Double spaced throughout!
-        line1Y = inspY + 1;
-        line2Y = inspY + 3;
-        line3Y = inspY + 5;
-      } else if (innerH == 6) {
-        // Double spaced with top padding
-        line1Y = inspY + 2;
-        line2Y = inspY + 4;
-        line3Y = inspY + 6;
-      } else if (innerH == 7) {
-        // Symmetrically double spaced with top and bottom padding
-        line1Y = inspY + 2;
-        line2Y = inspY + 4;
-        line3Y = inspY + 6;
-      } else {
-        int pad = (innerH - 5) / 2;
-        line1Y = inspY + 1 + pad;
-        line2Y = line1Y + 2;
-        line3Y = line2Y + 2;
-      }
-
-      // Content Line 1: Type, Dimensions (if image), Size, Date, Permissions
-      int curX = 2;
-      if (line1Y > 0 && line1Y < my - 1) {
-        std::string ext = selFile.extension;
-        std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-
-        uintmax_t dirItemCount = selFile.is_directory ? getCachedDirItemCount(selFile.path) : 0;
-        std::string typeLabel = getFileTypeDescription(selFile.extension, selFile.is_directory, selFile.is_symlink, 0, dirItemCount);
-
-        wattron(win, COLOR_PAIR(selStyle.pair) | A_BOLD);
-        mvwprintw(win, line1Y, curX, "%s", typeLabel.c_str());
-        wattroff(win, COLOR_PAIR(selStyle.pair) | A_BOLD);
-        curX += (int)utf8_length(typeLabel);
-
-        auto printSep = [&](int y, int& x) {
-          if (x + 5 < mx - 2) {
-            wattron(win, COLOR_PAIR(6) | A_DIM);
-            mvwprintw(win, y, x, "  │  ");
-            wattroff(win, COLOR_PAIR(6) | A_DIM);
-            x += 5;
-          }
-        };
-
-        // Image dimensions if image
-        int imgW = 0, imgH = 0;
-        if (IMAGE_EXTS.count(ext) && getImageDimensions(selFile.path.string(), imgW, imgH)) {
-          printSep(line1Y, curX);
-          std::string asp = getAspectRatioLabel(imgW, imgH);
-          std::string dimStr = "󰍹 " + std::to_string(imgW) + "×" + std::to_string(imgH);
-          if (!asp.empty()) dimStr += " (" + asp + ")";
-          if (curX + (int)utf8_length(dimStr) < mx - 2) {
-            wattron(win, COLOR_PAIR(18) | A_BOLD);
-            mvwprintw(win, line1Y, curX, "%s", dimStr.c_str());
-            wattroff(win, COLOR_PAIR(18) | A_BOLD);
-            curX += (int)utf8_length(dimStr);
-          }
-        }
-
-        // Size segment
-        std::string sizeStr;
-        if (selFile.is_directory) {
-          uintmax_t dsz = selFile.size;
-          if (dsz == SIZE_CALCULATING) {
-            std::lock_guard<std::mutex> cLock(cacheMutex);
-            auto it = dirSizeCache.find(selFile.path.string());
-            if (it != dirSizeCache.end()) dsz = it->second;
-          }
-          if (dsz != SIZE_CALCULATING && dsz > 0) {
-            sizeStr = formatSize(dsz);
-          } else {
-            sizeStr = selFile.is_empty_directory ? "empty" : "folder";
-          }
-        } else {
-          sizeStr = formatSize(selFile.size);
-        }
-        std::string sizeSeg = "󰋊 " + sizeStr;
-        printSep(line1Y, curX);
-        if (curX + (int)utf8_length(sizeSeg) < mx - 2) {
-          wattron(win, COLOR_PAIR(2) | A_BOLD);
-          mvwprintw(win, line1Y, curX, "%s", sizeSeg.c_str());
-          wattroff(win, COLOR_PAIR(2) | A_BOLD);
-          curX += (int)utf8_length(sizeSeg);
-        }
-
-        // Modified date segment
-        std::string dateVal = selFile.modified_time_str.empty() ? details.modifyTime : selFile.modified_time_str;
-        std::string dateSeg = "󰔠 " + dateVal;
-        printSep(line1Y, curX);
-        if (curX + (int)utf8_length(dateSeg) < mx - 2) {
-          wattron(win, COLOR_PAIR(6));
-          mvwprintw(win, line1Y, curX, "%s", dateSeg.c_str());
-          wattroff(win, COLOR_PAIR(6));
-          curX += (int)utf8_length(dateSeg);
-        }
-
-        // Permissions segment
-        std::string permSeg = " " + details.permissionsSymbolic;
-        if (!details.ownerName.empty()) permSeg += " (" + details.ownerName + ")";
-        printSep(line1Y, curX);
-        if (curX + (int)utf8_length(permSeg) < mx - 2) {
-          wattron(win, COLOR_PAIR(6) | A_DIM);
-          mvwprintw(win, line1Y, curX, "%s", permSeg.c_str());
-          wattroff(win, COLOR_PAIR(6) | A_DIM);
-          curX += (int)utf8_length(permSeg);
-        }
-      }
-
-      // Content Line 2: Full Path with Breadcrumb Highlighting
-      if (line2Y > 0 && line2Y < my - 1) {
-        int pX = 2;
-        wattron(win, COLOR_PAIR(18) | A_BOLD);
-        mvwprintw(win, line2Y, pX, " ");
-        wattroff(win, COLOR_PAIR(18) | A_BOLD);
-        pX += 2;
-
-        fs::path parentP = selFile.path.parent_path();
-        std::string parentStr = parentP.string();
-        if (!parentStr.empty() && parentStr.back() != '/') {
-          parentStr += "/";
-        }
-        std::string fileStr = selFile.name + (selFile.is_directory ? "/" : "");
-        if (selFile.is_symlink && !details.symlinkTarget.empty()) {
-          fileStr += " 󰌷 " + details.symlinkTarget;
-        }
-
-        std::string quickTips = "[Enter] Open  [Space] Select  [s] Sort  [V] Columns";
-        int maxPathW = mx - pX - 2;
-        if (line3Y <= 0 && maxPathW > (int)quickTips.length() + 25) {
-          maxPathW -= ((int)quickTips.length() + 4);
-        }
-
-        int fileLen = (int)utf8_length(fileStr);
-        int parentLen = (int)utf8_length(parentStr);
-        if (parentLen + fileLen <= maxPathW) {
-          wattron(win, COLOR_PAIR(6) | A_DIM);
-          mvwprintw(win, line2Y, pX, "%s", parentStr.c_str());
-          wattroff(win, COLOR_PAIR(6) | A_DIM);
-          pX += parentLen;
-
-          wattron(win, COLOR_PAIR(selStyle.pair) | A_BOLD);
-          mvwprintw(win, line2Y, pX, "%s", fileStr.c_str());
-          wattroff(win, COLOR_PAIR(selStyle.pair) | A_BOLD);
-        } else {
-          std::string fullPathStr = parentStr + fileStr;
-          std::string dispP = utf8_safe_truncate(fullPathStr, maxPathW);
-          wattron(win, COLOR_PAIR(7));
-          mvwprintw(win, line2Y, pX, "%s", dispP.c_str());
-          wattroff(win, COLOR_PAIR(7));
-        }
-
-        if (line3Y <= 0 && maxPathW > (int)quickTips.length() + 25) {
-          wattron(win, COLOR_PAIR(6) | A_DIM);
-          mvwprintw(win, line2Y, mx - 2 - quickTips.length(), "%s", quickTips.c_str());
-          wattroff(win, COLOR_PAIR(6) | A_DIM);
-        }
-      }
-
-      // Content Line 3: Navigation & Shortcut pills
-      if (line3Y > 0 && line3Y < my - 1) {
-        int tipX = 2;
-        wattron(win, COLOR_PAIR(1) | A_BOLD);
-        mvwprintw(win, line3Y, tipX, "󰌌 Actions: ");
-        wattroff(win, COLOR_PAIR(1) | A_BOLD);
-        tipX += 11;
-
-        auto printPill = [&](const std::string& key, const std::string& label) {
-          if (tipX + (int)key.length() + (int)label.length() + 4 < mx - 2) {
-            wattron(win, COLOR_PAIR(18) | A_BOLD);
-            mvwprintw(win, line3Y, tipX, "[%s]", key.c_str());
-            wattroff(win, COLOR_PAIR(18) | A_BOLD);
-            tipX += (int)key.length() + 2;
-
-            wattron(win, COLOR_PAIR(6));
-            mvwprintw(win, line3Y, tipX, " %s  ", label.c_str());
-            wattroff(win, COLOR_PAIR(6));
-            tipX += (int)label.length() + 3;
-          }
-        };
-
-        printPill("Enter/l", "Open");
-        printPill("Space/v", "Select");
-        printPill("h/Back", "Parent");
-        printPill("s", "Sort");
-        printPill("P", "Pin");
-        printPill("V", "Columns Mode");
-      }
-    }
+  if (gl.showInspector && gl.inspH >= 2) {
+    drawGridInspector(win, paneFiles, safeSelectedIndex, paneMultiSelection, gl, paneGridScrollRow,
+                      mx, my, hasFocus);
   }
 
   wnoutrefresh(win);

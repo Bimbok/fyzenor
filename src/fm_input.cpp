@@ -124,18 +124,7 @@ void FileManager::openFile() {
   }
 
   if (!codeFiles.empty()) {
-    const char* editor = getenv("EDITOR");
-    if (!editor)
-      editor = getenv("VISUAL");
-    if (!editor) {
-      if (isCommandAvailable("nvim"))
-        editor = "nvim";
-      else if (isCommandAvailable("nano"))
-        editor = "nano";
-      else
-        editor = "vi";
-    }
-    std::string cmd = std::string(editor);
+    std::string cmd = getPreferredEditor();
     for (const auto& f : codeFiles) {
       cmd += " " + escapeShellArg(f.string());
     }

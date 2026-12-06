@@ -182,21 +182,25 @@ bool isTrashPath(const fs::path& p) {
     pStr = p.string();
   }
 
-  // 1. Direct path check for standard FreeDesktop and system Trash locations
+  // 1. Direct path check for standard FreeDesktop, macOS, and system Trash locations
   if (pStr.find("/.local/share/Trash") != std::string::npos ||
       pStr.find("/.Trash-") != std::string::npos ||
       pStr.find("/.Trash/") != std::string::npos ||
+      pStr.find("/.Trashes/") != std::string::npos ||
+      (pStr.length() >= 7 && pStr.rfind("/.Trash") == pStr.length() - 7) ||
       pStr.rfind("trash://", 0) == 0) {
     return true;
   }
 
-  // 2. Dynamic check for HOME/.local/share/Trash
+  // 2. Dynamic check for HOME/.local/share/Trash and HOME/.Trash
   const char* home = std::getenv("HOME");
   if (home) {
     try {
-      std::string homeTrash = (fs::path(home) / ".local/share/Trash").lexically_normal().string();
-      if (!homeTrash.empty() && (pStr == homeTrash || pStr.rfind(homeTrash + "/", 0) == 0)) {
-        return true;
+      for (const char* suffix : {".local/share/Trash", ".Trash"}) {
+        std::string homeTrash = (fs::path(home) / suffix).lexically_normal().string();
+        if (!homeTrash.empty() && (pStr == homeTrash || pStr.rfind(homeTrash + "/", 0) == 0)) {
+          return true;
+        }
       }
     } catch (...) {}
   }

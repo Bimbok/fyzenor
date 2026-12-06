@@ -17,11 +17,17 @@
 #include <pwd.h>
 #include <signal.h>
 #include <sstream>
-#include <sys/inotify.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#ifdef __linux__
+#include <sys/inotify.h>
+#elif defined(__APPLE__)
+#include <fcntl.h>
+#include <sys/event.h>
+#endif
 
 FILE* FileManager::spawnSearchPipe(const std::string& cmd, long long reqId, pid_t& outPid) {
   outPid = -1;
@@ -91,32 +97,99 @@ void FileManager::cancelSearch() {
   }
 }
 
-void FileManager::initInotify() {
-  inotifyFd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-  if (inotifyFd < 0)
-    return;
-  inotifyThread = std::thread(&FileManager::inotifyWorker, this);
+std::vector<fs::path> FileManager::collectWatchPaths() {
+  std::vector<fs::path> pathsToWatch;
+  if (isDualPaneMode) {
+    if (leftTabIndex < tabs.size()) {
+      pathsToWatch.push_back(tabs[leftTabIndex].currentPath);
+    }
+    if (rightTabIndex < tabs.size()) {
+      pathsToWatch.push_back(tabs[rightTabIndex].currentPath);
+    }
+  } else {
+    pathsToWatch.push_back(currentPath);
+    if (currentPath.has_parent_path() && currentPath != currentPath.parent_path()) {
+      pathsToWatch.push_back(currentPath.parent_path());
+    }
+  }
+
+#ifdef __linux__
+  uid_t uid = geteuid();
+  fs::path gvfsPath = "/run/user/" + std::to_string(uid) + "/gvfs";
+  pathsToWatch.push_back(gvfsPath);
+  fs::path mediaPath = "/media";
+  pathsToWatch.push_back(mediaPath);
+  const char* user = std::getenv("USER");
+  if (user) {
+    pathsToWatch.push_back(mediaPath / user);
+  }
+#elif defined(__APPLE__)
+  pathsToWatch.push_back("/Volumes");
+#endif
+
+  std::vector<fs::path> validPaths;
+  for (const auto& p : pathsToWatch) {
+    std::error_code ec;
+    if (fs::exists(p, ec) && fs::is_directory(p, ec)) {
+      validPaths.push_back(p);
+    }
+  }
+  std::sort(validPaths.begin(), validPaths.end());
+  validPaths.erase(std::unique(validPaths.begin(), validPaths.end()), validPaths.end());
+  return validPaths;
 }
 
-void FileManager::inotifyWorker() {
+void FileManager::closeFsWatchDescriptors() {
+  std::lock_guard<std::mutex> lock(fsWatchMutex);
+#ifdef __linux__
+  if (fsWatchFd >= 0) {
+    for (auto const& [wd, path] : watchDescriptors) {
+      inotify_rm_watch(fsWatchFd, wd);
+    }
+  }
+#elif defined(__APPLE__)
+  for (auto const& [fd, path] : watchDescriptors) {
+    if (fd >= 0) {
+      close(fd);
+    }
+  }
+#endif
+  watchDescriptors.clear();
+}
+
+void FileManager::initFsWatcher() {
+#ifdef __linux__
+  fsWatchFd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+#elif defined(__APPLE__)
+  fsWatchFd = kqueue();
+  if (fsWatchFd >= 0) {
+    fcntl(fsWatchFd, F_SETFD, FD_CLOEXEC);
+  }
+#else
+  fsWatchFd = -1;
+#endif
+  if (fsWatchFd < 0)
+    return;
+  fsWatchThread = std::thread(&FileManager::fsWatcherWorker, this);
+}
+
+void FileManager::fsWatcherWorker() {
+#ifdef __linux__
   char buffer[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
 
-  while (!stopInotify) {
+  while (!stopFsWatch) {
     fd_set rfds;
     FD_ZERO(&rfds);
-    FD_SET(inotifyFd, &rfds);
+    FD_SET(fsWatchFd, &rfds);
 
     struct timeval tv;
     tv.tv_sec = 0;
     tv.tv_usec = 200000; // 200ms check for responsiveness
 
-    int ret = select(inotifyFd + 1, &rfds, nullptr, nullptr, &tv);
-    if (ret > 0 && FD_ISSET(inotifyFd, &rfds)) {
-      ssize_t len = read(inotifyFd, buffer, sizeof(buffer));
+    int ret = select(fsWatchFd + 1, &rfds, nullptr, nullptr, &tv);
+    if (ret > 0 && FD_ISSET(fsWatchFd, &rfds)) {
+      ssize_t len = read(fsWatchFd, buffer, sizeof(buffer));
       if (len <= 0) {
-        if (len < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-          // No data ready
-        }
         continue;
       }
 
@@ -130,7 +203,7 @@ void FileManager::inotifyWorker() {
           break;
 
         if (event->mask & IN_IGNORED) {
-          std::lock_guard<std::mutex> lock(inotifyMutex);
+          std::lock_guard<std::mutex> lock(fsWatchMutex);
           watchDescriptors.erase(event->wd);
           ptr += eventSize;
           continue;
@@ -140,7 +213,7 @@ void FileManager::inotifyWorker() {
                            IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF)) {
           bool isDevicePath = false;
           {
-            std::lock_guard<std::mutex> lock(inotifyMutex);
+            std::lock_guard<std::mutex> lock(fsWatchMutex);
             auto it = watchDescriptors.find(event->wd);
             if (it != watchDescriptors.end()) {
               const std::string& pathStr = it->second.string();
@@ -159,89 +232,105 @@ void FileManager::inotifyWorker() {
       }
 
       if (gotFsChange) {
-        inotifyTriggered = true;
+        fsWatchTriggered = true;
       }
       if (gotDeviceChange) {
         devicesTriggered = true;
       }
     }
   }
-}
+#elif defined(__APPLE__)
+  struct kevent events[16];
+  struct timespec ts{0, 200000000L}; // 200ms polling interval
 
-void FileManager::updateInotifyWatches() {
-  if (inotifyFd < 0)
-    return;
+  while (!stopFsWatch) {
+    int kq = fsWatchFd;
+    if (kq < 0)
+      break;
+    int ret = kevent(kq, nullptr, 0, events, 16, &ts);
+    if (ret <= 0)
+      continue;
 
-  std::lock_guard<std::mutex> lock(inotifyMutex);
-
-  std::vector<fs::path> pathsToWatch;
-  if (isDualPaneMode) {
-    if (leftTabIndex < tabs.size()) {
-      pathsToWatch.push_back(tabs[leftTabIndex].currentPath);
-    }
-    if (rightTabIndex < tabs.size()) {
-      pathsToWatch.push_back(tabs[rightTabIndex].currentPath);
-    }
-  } else {
-    pathsToWatch.push_back(currentPath);
-    if (currentPath.has_parent_path() && currentPath != currentPath.parent_path()) {
-      pathsToWatch.push_back(currentPath.parent_path());
-    }
-  }
-
-  // Add device paths (media & gvfs) to monitor mounts live
-  uid_t uid = geteuid();
-  fs::path gvfsPath = "/run/user/" + std::to_string(uid) + "/gvfs";
-  if (fs::exists(gvfsPath)) {
-    pathsToWatch.push_back(gvfsPath);
-  }
-  fs::path mediaPath = "/media";
-  if (fs::exists(mediaPath)) {
-    pathsToWatch.push_back(mediaPath);
-    const char* user = getenv("USER");
-    if (user) {
-      fs::path userMediaPath = mediaPath / user;
-      if (fs::exists(userMediaPath)) {
-        pathsToWatch.push_back(userMediaPath);
-      }
-    }
-  }
-
-  std::vector<fs::path> validPaths;
-  for (const auto& p : pathsToWatch) {
-    std::error_code ec;
-    if (fs::exists(p, ec) && fs::is_directory(p, ec)) {
-      validPaths.push_back(p);
-    }
-  }
-  pathsToWatch = std::move(validPaths);
-  std::sort(pathsToWatch.begin(), pathsToWatch.end());
-  pathsToWatch.erase(std::unique(pathsToWatch.begin(), pathsToWatch.end()), pathsToWatch.end());
-
-  std::set<fs::path> newPaths(pathsToWatch.begin(), pathsToWatch.end());
-  std::set<fs::path> currentWatched;
-  for (auto const& [wd, path] : watchDescriptors) {
-    currentWatched.insert(path);
-  }
-  if (newPaths == currentWatched) {
-    return;
-  }
-
-  for (auto const& [wd, path] : watchDescriptors) {
-    inotify_rm_watch(inotifyFd, wd);
-  }
-  watchDescriptors.clear();
-
-  for (const auto& path : pathsToWatch) {
-    try {
-      if (fs::exists(path) && fs::is_directory(path)) {
-        int wd = inotify_add_watch(inotifyFd, path.string().c_str(),
-                                   IN_CREATE | IN_DELETE | IN_MODIFY | IN_MOVED_TO |
-                                       IN_MOVED_FROM | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF);
-        if (wd >= 0) {
-          watchDescriptors[wd] = path;
+    bool gotFsChange = false;
+    bool gotDeviceChange = false;
+    for (int i = 0; i < ret; ++i) {
+      int fd = static_cast<int>(events[i].ident);
+      bool isDevicePath = false;
+      {
+        std::lock_guard<std::mutex> lock(fsWatchMutex);
+        auto it = watchDescriptors.find(fd);
+        if (it != watchDescriptors.end()) {
+          if (it->second == "/Volumes") {
+            isDevicePath = true;
+          }
+          if (events[i].fflags & (NOTE_DELETE | NOTE_REVOKE)) {
+            close(fd);
+            watchDescriptors.erase(it);
+          }
         }
       }
+      if (isDevicePath) {
+        gotDeviceChange = true;
+      } else {
+        gotFsChange = true;
+      }
+    }
+    if (gotFsChange) {
+      fsWatchTriggered = true;
+    }
+    if (gotDeviceChange) {
+      devicesTriggered = true;
+    }
+  }
+#endif
+}
+
+void FileManager::updateFsWatches() {
+  if (fsWatchFd < 0)
+    return;
+
+  std::vector<fs::path> pathsToWatch = collectWatchPaths();
+  std::set<fs::path> newPaths(pathsToWatch.begin(), pathsToWatch.end());
+
+  {
+    std::lock_guard<std::mutex> lock(fsWatchMutex);
+    std::set<fs::path> currentWatched;
+    for (auto const& [wd, path] : watchDescriptors) {
+      currentWatched.insert(path);
+    }
+    if (newPaths == currentWatched) {
+      return;
+    }
+  }
+
+  closeFsWatchDescriptors();
+
+  std::lock_guard<std::mutex> lock(fsWatchMutex);
+  for (const auto& path : pathsToWatch) {
+    try {
+      if (!fs::exists(path) || !fs::is_directory(path))
+        continue;
+#ifdef __linux__
+      int wd = inotify_add_watch(fsWatchFd, path.string().c_str(),
+                                 IN_CREATE | IN_DELETE | IN_MODIFY | IN_MOVED_TO |
+                                     IN_MOVED_FROM | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF);
+      if (wd >= 0) {
+        watchDescriptors[wd] = path;
+      }
+#elif defined(__APPLE__)
+      int fd = open(path.string().c_str(), O_EVTONLY | O_CLOEXEC);
+      if (fd >= 0) {
+        struct kevent kev;
+        EV_SET(&kev, fd, EVFILT_VNODE, EV_ADD | EV_CLEAR,
+               NOTE_WRITE | NOTE_DELETE | NOTE_RENAME | NOTE_EXTEND | NOTE_ATTRIB | NOTE_REVOKE,
+               0, nullptr);
+        if (kevent(fsWatchFd, &kev, 1, nullptr, 0, nullptr) == 0) {
+          watchDescriptors[fd] = path;
+        } else {
+          close(fd);
+        }
+      }
+#endif
     } catch (...) {
     }
   }

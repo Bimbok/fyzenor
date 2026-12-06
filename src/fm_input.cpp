@@ -17,7 +17,6 @@
 #include <pwd.h>
 #include <signal.h>
 #include <sstream>
-#include <sys/inotify.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -169,8 +168,8 @@ void FileManager::run() {
     if (shouldExit) {
       return;
     }
-    if (inotifyTriggered) {
-      inotifyTriggered = false;
+    if (fsWatchTriggered) {
+      fsWatchTriggered = false;
       if (!ensureValidCurrentPath()) {
         reloadAll();
       }

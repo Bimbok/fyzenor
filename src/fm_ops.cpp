@@ -17,7 +17,6 @@
 #include <pwd.h>
 #include <signal.h>
 #include <sstream>
-#include <sys/inotify.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -1190,14 +1189,26 @@ void FileManager::handleDragOut() {
     tool = "dragon";
   }
 
-  if (tool.empty()) {
-    setStatus("Error: 'ripdrag' or 'dragon' is not installed");
-    return;
-  }
-
   std::vector<fs::path> targets = getTargetPaths();
   if (targets.empty())
     return;
+
+  if (tool.empty()) {
+#ifdef __APPLE__
+    std::string revealCmd = "open -R";
+    for (const auto& p : targets) {
+      revealCmd += " " + escapeShellArg(fs::absolute(p).string());
+    }
+    revealCmd += " >/dev/null 2>&1";
+    int res = std::system(revealCmd.c_str());
+    (void)res;
+    setStatus("Revealed item(s) in Finder");
+    return;
+#else
+    setStatus("Error: 'ripdrag' or 'dragon' is not installed");
+    return;
+#endif
+  }
 
   std::string cmd = tool + " -x";
   for (const auto& p : targets) {
@@ -1286,17 +1297,13 @@ void FileManager::handleDelete() {
     return;
 
   if (isTrashMode) {
-    const char* home = std::getenv("HOME");
-    if (home) {
-      for (const auto& p : targets) {
-        fs::path infoFile =
-            fs::path(home) / ".local/share/Trash/info" / (p.filename().string() + ".trashinfo");
-        try {
-          if (fs::exists(infoFile)) {
-            fs::remove(infoFile);
-          }
-        } catch (...) {
+    for (const auto& p : targets) {
+      fs::path infoFile = getTrashInfoFilePath(p);
+      try {
+        if (!infoFile.empty() && fs::exists(infoFile)) {
+          fs::remove(infoFile);
         }
+      } catch (...) {
       }
     }
   }
@@ -1305,12 +1312,21 @@ void FileManager::handleDelete() {
   multiSelection.clear();
 }
 
+fs::path FileManager::getTrashInfoFilePath(const fs::path& trashedFile) const {
+#ifdef __APPLE__
+  fs::path infoDir = fs::path(getCacheDir()) / "trashinfo";
+  return infoDir / (trashedFile.filename().string() + ".trashinfo");
+#else
+  return trashedFile.parent_path().parent_path() / "info" /
+         (trashedFile.filename().string() + ".trashinfo");
+#endif
+}
+
 FileManager::TrashInfo FileManager::getTrashInfo(const fs::path& trashFile) {
   TrashInfo info;
   try {
-    fs::path infoDir = trashFile.parent_path().parent_path() / "info";
-    fs::path infoFile = infoDir / (trashFile.filename().string() + ".trashinfo");
-    if (fs::exists(infoFile)) {
+    fs::path infoFile = getTrashInfoFilePath(trashFile);
+    if (!infoFile.empty() && fs::exists(infoFile)) {
       std::ifstream f(infoFile);
       std::string line;
       while (std::getline(f, line)) {
@@ -1333,7 +1349,11 @@ FileManager::TrashInfo FileManager::getTrashInfo(const fs::path& trashFile) {
 fs::path FileManager::getTrashFilesPath() {
   const char* home = std::getenv("HOME");
   if (home) {
+#ifdef __APPLE__
+    return fs::path(home) / ".Trash";
+#else
     return fs::path(home) / ".local/share/Trash/files";
+#endif
   }
   return "";
 }
@@ -1368,12 +1388,29 @@ fs::path FileManager::getMountPoint(const fs::path& path) {
 
 std::vector<fs::path> FileManager::getAllTrashFilesPaths() {
   std::vector<fs::path> paths;
-  const char* home = std::getenv("HOME");
-  if (home) {
-    paths.push_back(fs::path(home) / ".local/share/Trash/files");
+  fs::path homeTrash = getTrashFilesPath();
+  if (!homeTrash.empty()) {
+    paths.push_back(homeTrash);
   }
 
   uid_t uid = getuid();
+#ifdef __APPLE__
+  try {
+    if (fs::exists("/Volumes") && fs::is_directory("/Volumes")) {
+      for (const auto& entry : fs::directory_iterator("/Volumes")) {
+        std::error_code ec;
+        if (entry.is_directory(ec) && !entry.is_symlink(ec)) {
+          fs::path localTrash = entry.path() / ".Trashes" / std::to_string(uid);
+          if (fs::exists(localTrash, ec) && fs::is_directory(localTrash, ec)) {
+            paths.push_back(localTrash);
+          }
+        }
+      }
+    }
+  } catch (...) {
+  }
+#else
+  const char* home = std::getenv("HOME");
   std::vector<fs::path> scanDirs;
   if (home) {
     std::string user = fs::path(home).filename().string();
@@ -1397,16 +1434,19 @@ std::vector<fs::path> FileManager::getAllTrashFilesPaths() {
     } catch (...) {
     }
   }
+#endif
   return paths;
 }
 
 bool FileManager::moveToTrash(const fs::path& path) {
+#ifndef __APPLE__
   if (isCommandAvailable("gio")) {
     std::string cmd = "gio trash " + escapeShellArg(path.string()) + " > /dev/null 2>&1";
     if (std::system(cmd.c_str()) == 0) {
       return true;
     }
   }
+#endif
 
   try {
     fs::path absPath = fs::absolute(path);
@@ -1423,8 +1463,23 @@ bool FileManager::moveToTrash(const fs::path& path) {
     }
 
     bool samePartition = (st_mount.st_dev == st_home.st_dev);
-    fs::path trashDir;
+    fs::path trashFiles;
 
+#ifdef __APPLE__
+    if (samePartition) {
+      trashFiles = homePath / ".Trash";
+    } else {
+      uid_t uid = getuid();
+      fs::path volTrash = mountPoint / ".Trashes" / std::to_string(uid);
+      std::error_code ec;
+      if (!fs::exists(volTrash, ec)) {
+        fs::create_directories(volTrash, ec);
+      }
+      trashFiles = (!ec && fs::is_directory(volTrash, ec)) ? volTrash : (homePath / ".Trash");
+    }
+    fs::create_directories(trashFiles);
+#else
+    fs::path trashDir;
     if (samePartition) {
       trashDir = homePath / ".local/share/Trash";
     } else {
@@ -1441,11 +1496,12 @@ bool FileManager::moveToTrash(const fs::path& path) {
       trashDir = localTrash;
     }
 
-    fs::path trashFiles = trashDir / "files";
+    trashFiles = trashDir / "files";
     fs::path trashInfo = trashDir / "info";
 
     fs::create_directories(trashFiles);
     fs::create_directories(trashInfo);
+#endif
 
     std::string filename = absPath.filename().string();
     fs::path destFile = trashFiles / filename;
@@ -1464,7 +1520,10 @@ bool FileManager::moveToTrash(const fs::path& path) {
       fs::remove_all(absPath);
     }
 
-    fs::path destInfo = trashInfo / (destFile.filename().string() + ".trashinfo");
+    fs::path destInfo = getTrashInfoFilePath(destFile);
+    if (destInfo.has_parent_path()) {
+      fs::create_directories(destInfo.parent_path());
+    }
     std::ofstream out(destInfo);
     if (out.is_open()) {
       out << "[Trash Info]\n";
@@ -1488,35 +1547,43 @@ bool FileManager::moveToTrash(const fs::path& path) {
 fs::path FileManager::findTrashedFile(const fs::path& origPath) {
   try {
     fs::path absPath = fs::absolute(origPath);
+    std::vector<fs::path> searchInfoDirs;
+#ifdef __APPLE__
+    searchInfoDirs.push_back(fs::path(getCacheDir()) / "trashinfo");
+#else
     const char* home = std::getenv("HOME");
-    std::vector<fs::path> searchDirs;
     if (home) {
-      searchDirs.push_back(fs::path(home) / ".local/share/Trash");
+      searchInfoDirs.push_back(fs::path(home) / ".local/share/Trash/info");
     }
     uid_t uid = getuid();
     fs::path mountPoint = getMountPoint(absPath);
-    fs::path localTrash = mountPoint / (".Trash-" + std::to_string(uid));
-    if (fs::exists(localTrash)) {
-      searchDirs.push_back(localTrash);
+    fs::path localInfo = mountPoint / (".Trash-" + std::to_string(uid)) / "info";
+    if (fs::exists(localInfo)) {
+      searchInfoDirs.push_back(localInfo);
     }
+#endif
 
-    for (const auto& trashDir : searchDirs) {
-      fs::path infoDir = trashDir / "info";
-      fs::path filesDir = trashDir / "files";
-      if (fs::exists(infoDir)) {
-        for (const auto& entry : fs::directory_iterator(infoDir)) {
-          if (entry.path().extension() == ".trashinfo") {
-            std::ifstream f(entry.path());
-            std::string line;
-            while (std::getline(f, line)) {
-              if (line.rfind("Path=", 0) == 0) {
-                std::string p = line.substr(5);
-                if (p == absPath.string()) {
-                  std::string base = entry.path().stem().string();
-                  return filesDir / base;
-                }
+    for (const auto& infoDir : searchInfoDirs) {
+      if (!fs::exists(infoDir))
+        continue;
+      for (const auto& entry : fs::directory_iterator(infoDir)) {
+        if (entry.path().extension() != ".trashinfo")
+          continue;
+        std::ifstream f(entry.path());
+        std::string line;
+        while (std::getline(f, line)) {
+          if (line.rfind("Path=", 0) == 0 && line.substr(5) == absPath.string()) {
+            std::string base = entry.path().stem().string();
+#ifdef __APPLE__
+            for (const auto& filesDir : getAllTrashFilesPaths()) {
+              fs::path candidate = filesDir / base;
+              if (fs::exists(candidate)) {
+                return candidate;
               }
             }
+#else
+            return infoDir.parent_path() / "files" / base;
+#endif
           }
         }
       }
@@ -1524,6 +1591,42 @@ fs::path FileManager::findTrashedFile(const fs::path& origPath) {
   } catch (...) {
   }
   return "";
+}
+
+bool FileManager::restoreTrashItem(const fs::path& trashedPath) {
+  TrashInfo ti = getTrashInfo(trashedPath);
+  if (ti.originalPath.empty())
+    return false;
+  try {
+    fs::path dest(ti.originalPath);
+    if (dest.has_parent_path()) {
+      fs::create_directories(dest.parent_path());
+    }
+    if (fs::exists(dest)) {
+      std::string newName = dest.filename().string() + "_restored";
+      dest = dest.parent_path() / newName;
+      int count = 1;
+      while (fs::exists(dest)) {
+        dest = dest.parent_path() / (newName + "_" + std::to_string(count));
+        count++;
+      }
+    }
+    try {
+      fs::rename(trashedPath, dest);
+    } catch (const std::filesystem::filesystem_error&) {
+      fs::copy(trashedPath, dest,
+               fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+      fs::remove_all(trashedPath);
+    }
+
+    fs::path infoFile = getTrashInfoFilePath(trashedPath);
+    if (!infoFile.empty() && fs::exists(infoFile)) {
+      fs::remove(infoFile);
+    }
+    return true;
+  } catch (...) {
+    return false;
+  }
 }
 
 void FileManager::handleUndoTrash() {
@@ -1534,37 +1637,8 @@ void FileManager::handleUndoTrash() {
 
   int successCount = 0;
   for (const auto& p : lastTrashedFiles) {
-    TrashInfo ti = getTrashInfo(p);
-    if (ti.originalPath.empty())
-      continue;
-    try {
-      fs::path dest(ti.originalPath);
-      if (dest.has_parent_path()) {
-        fs::create_directories(dest.parent_path());
-      }
-      if (fs::exists(dest)) {
-        std::string newName = dest.filename().string() + "_restored";
-        dest = dest.parent_path() / newName;
-        int count = 1;
-        while (fs::exists(dest)) {
-          dest = dest.parent_path() / (newName + "_" + std::to_string(count));
-          count++;
-        }
-      }
-      try {
-        fs::rename(p, dest);
-      } catch (...) {
-        fs::copy(p, dest, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
-        fs::remove_all(p);
-      }
-
-      fs::path infoFile =
-          p.parent_path().parent_path() / "info" / (p.filename().string() + ".trashinfo");
-      if (fs::exists(infoFile)) {
-        fs::remove(infoFile);
-      }
+    if (restoreTrashItem(p)) {
       successCount++;
-    } catch (...) {
     }
   }
 
@@ -1605,40 +1679,8 @@ void FileManager::handleRestoreFromTrash() {
 
   int successCount = 0;
   for (const auto& p : targets) {
-    TrashInfo ti = getTrashInfo(p);
-    if (ti.originalPath.empty()) {
-      continue;
-    }
-    try {
-      fs::path dest(ti.originalPath);
-      if (dest.has_parent_path()) {
-        fs::create_directories(dest.parent_path());
-      }
-
-      if (fs::exists(dest)) {
-        std::string newName = dest.filename().string() + "_restored";
-        dest = dest.parent_path() / newName;
-        int count = 1;
-        while (fs::exists(dest)) {
-          dest = dest.parent_path() / (newName + "_" + std::to_string(count));
-          count++;
-        }
-      }
-
-      try {
-        fs::rename(p, dest);
-      } catch (const std::filesystem::filesystem_error&) {
-        fs::copy(p, dest, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
-        fs::remove_all(p);
-      }
-
-      fs::path infoFile =
-          p.parent_path().parent_path() / "info" / (p.filename().string() + ".trashinfo");
-      if (fs::exists(infoFile)) {
-        fs::remove(infoFile);
-      }
+    if (restoreTrashItem(p)) {
       successCount++;
-    } catch (...) {
     }
   }
 
@@ -1662,20 +1704,23 @@ void FileManager::handleEmptyTrash() {
   std::vector<fs::path> trashDirs = getAllTrashFilesPaths();
   for (const auto& filesDir : trashDirs) {
     try {
-      fs::path trashDir = filesDir.parent_path();
-      fs::path trashFiles = trashDir / "files";
-      fs::path trashInfo = trashDir / "info";
-
-      if (fs::exists(trashFiles)) {
-        for (const auto& entry : fs::directory_iterator(trashFiles)) {
+      if (fs::exists(filesDir)) {
+        for (const auto& entry : fs::directory_iterator(filesDir)) {
           targets.push_back(entry.path());
+          fs::path infoFile = getTrashInfoFilePath(entry.path());
+          if (!infoFile.empty() && fs::exists(infoFile)) {
+            targets.push_back(infoFile);
+          }
         }
       }
+#ifndef __APPLE__
+      fs::path trashInfo = filesDir.parent_path() / "info";
       if (fs::exists(trashInfo)) {
         for (const auto& entry : fs::directory_iterator(trashInfo)) {
           targets.push_back(entry.path());
         }
       }
+#endif
     } catch (...) {
     }
   }
@@ -1752,6 +1797,118 @@ std::string FileManager::resolveMtpPath(uid_t uid, const std::string& host) {
 
 std::vector<FileManager::DeviceInfo> FileManager::detectDevices() {
   std::vector<DeviceInfo> devices;
+#ifdef __APPLE__
+  try {
+    if (fs::exists("/Volumes") && fs::is_directory("/Volumes")) {
+      for (const auto& entry : fs::directory_iterator("/Volumes")) {
+        std::error_code ec;
+        if (entry.is_symlink(ec)) {
+          fs::path target = fs::read_symlink(entry.path(), ec);
+          if (target == "/")
+            continue;
+        }
+        if (entry.is_directory(ec)) {
+          DeviceInfo dev;
+          dev.name = entry.path().filename().string();
+          dev.type = "Block";
+          dev.isMounted = true;
+          dev.canUnmount = true;
+          dev.mountPath = entry.path().string();
+          devices.push_back(dev);
+        }
+      }
+    }
+  } catch (...) {
+  }
+
+  if (isCommandAvailable("diskutil")) {
+    FILE* listPipe = popen("diskutil list external 2>/dev/null", "r");
+    if (listPipe) {
+      std::vector<std::string> partIds;
+      char buf[512];
+      while (fgets(buf, sizeof(buf), listPipe)) {
+        std::string line(buf);
+        while (!line.empty() && (line.back() == '\n' || line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
+          line.pop_back();
+        }
+        size_t colonPos = line.find(':');
+        if (colonPos != std::string::npos) {
+          size_t lastSpace = line.find_last_of(" \t");
+          if (lastSpace != std::string::npos) {
+            std::string id = line.substr(lastSpace + 1);
+            if (id.rfind("disk", 0) == 0 && id.find('s', 4) != std::string::npos) {
+              partIds.push_back(id);
+            }
+          }
+        }
+      }
+      pclose(listPipe);
+
+      for (const auto& id : partIds) {
+        std::string devNode = "/dev/" + id;
+        FILE* infoPipe = popen(("diskutil info " + escapeShellArg(devNode) + " 2>/dev/null").c_str(), "r");
+        if (!infoPipe)
+          continue;
+        std::string volName;
+        std::string mountPt;
+        bool mounted = false;
+        while (fgets(buf, sizeof(buf), infoPipe)) {
+          std::string line(buf);
+          while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
+            line.pop_back();
+          }
+          if (line.find("Volume Name:") != std::string::npos) {
+            volName = line.substr(line.find(':') + 1);
+          } else if (line.find("Mount Point:") != std::string::npos) {
+            mountPt = line.substr(line.find(':') + 1);
+          } else if (line.find("Mounted:") != std::string::npos) {
+            mounted = (line.find("Yes") != std::string::npos);
+          }
+        }
+        pclose(infoPipe);
+
+        auto trim = [](std::string& s) {
+          size_t first = s.find_first_not_of(" \t");
+          s = (first == std::string::npos) ? "" : s.substr(first);
+        };
+        trim(volName);
+        trim(mountPt);
+        if (volName == "Not applicable (no file system)")
+          volName.clear();
+
+        if (mounted && !mountPt.empty()) {
+          bool matched = false;
+          for (auto& existing : devices) {
+            if (existing.mountPath == mountPt) {
+              existing.unixDevice = devNode;
+              matched = true;
+              break;
+            }
+          }
+          if (!matched) {
+            DeviceInfo dev;
+            dev.name = volName.empty() ? fs::path(mountPt).filename().string() : volName;
+            dev.unixDevice = devNode;
+            dev.type = "Block";
+            dev.isMounted = true;
+            dev.canUnmount = true;
+            dev.mountPath = mountPt;
+            devices.push_back(dev);
+          }
+        } else {
+          DeviceInfo dev;
+          dev.name = volName.empty() ? id : volName;
+          dev.unixDevice = devNode;
+          dev.type = "Block";
+          dev.isMounted = false;
+          dev.canMount = true;
+          devices.push_back(dev);
+        }
+      }
+    }
+  }
+  return devices;
+#else
   FILE* pipe = popen("gio mount -li 2>/dev/null", "r");
   if (!pipe)
     return devices;
@@ -1852,14 +2009,15 @@ std::vector<FileManager::DeviceInfo> FileManager::detectDevices() {
 
   pclose(pipe);
   return devices;
+#endif
 }
 
-void FileManager::runGioMountCommand(const std::string& startMsg, const std::string& okMsg,
-                                     const std::string& failPrefix, const std::string& cmd) {
+void FileManager::runMountCommand(const std::string& startMsg, const std::string& okMsg,
+                                  const std::string& failPrefix, const std::string& cmd) {
   setStatus(startMsg);
   FILE* p = popen(cmd.c_str(), "r");
   if (!p) {
-    setStatus(failPrefix + "Failed to run gio");
+    setStatus(failPrefix + "Failed to run mount command");
     return;
   }
   char buf[256];
@@ -1881,6 +2039,13 @@ void FileManager::runGioMountCommand(const std::string& startMsg, const std::str
 
 void FileManager::mountDevice(const FileManager::DeviceInfo& dev) {
   std::string cmd;
+#ifdef __APPLE__
+  if (!dev.unixDevice.empty()) {
+    cmd = "diskutil mount " + escapeShellArg(dev.unixDevice) + " 2>&1";
+  } else {
+    return;
+  }
+#else
   if (!dev.unixDevice.empty()) {
     cmd = "gio mount -d " + escapeShellArg(dev.unixDevice) + " 2>&1";
   } else if (!dev.activationRoot.empty()) {
@@ -1888,11 +2053,18 @@ void FileManager::mountDevice(const FileManager::DeviceInfo& dev) {
   } else {
     return;
   }
-  runGioMountCommand("Mounting " + dev.name + "...", "Mounted " + dev.name,
-                     "Mount failed: ", cmd);
+#endif
+  runMountCommand("Mounting " + dev.name + "...", "Mounted " + dev.name,
+                  "Mount failed: ", cmd);
 }
 
 void FileManager::unmountDevice(const FileManager::DeviceInfo& dev) {
+#ifdef __APPLE__
+  std::string target = !dev.mountPath.empty() ? dev.mountPath : dev.unixDevice;
+  if (target.empty())
+    return;
+  std::string cmd = "diskutil unmount " + escapeShellArg(target) + " 2>&1";
+#else
   std::string target;
   if (!dev.activationRoot.empty()) {
     target = dev.activationRoot;
@@ -1902,7 +2074,8 @@ void FileManager::unmountDevice(const FileManager::DeviceInfo& dev) {
     return;
   }
   std::string cmd = "gio mount -u " + escapeShellArg(target) + " 2>&1";
-  runGioMountCommand("Unmounting " + dev.name + "...", "Unmounted " + dev.name,
-                     "Unmount failed: ", cmd);
+#endif
+  runMountCommand("Unmounting " + dev.name + "...", "Unmounted " + dev.name,
+                  "Unmount failed: ", cmd);
 }
 

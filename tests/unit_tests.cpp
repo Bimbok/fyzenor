@@ -139,6 +139,9 @@ static void testCacheAndTrashPathsAndGridLayout() {
 
   TEST_CHECK(isTrashPath("/home/user/.local/share/Trash/files/foo"));
   TEST_CHECK(isTrashPath("/mnt/data/.Trash-1000/files/bar"));
+  TEST_CHECK(isTrashPath("/Users/alice/.Trash"));
+  TEST_CHECK(isTrashPath("/Users/alice/.Trash/photo.png"));
+  TEST_CHECK(isTrashPath("/Volumes/USB/.Trashes/501/clip.mp4"));
   TEST_CHECK(!isTrashPath("/home/user/Downloads/foo"));
 
   auto gl = FileManager::computeGridLayout(130, 36);

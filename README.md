@@ -63,7 +63,7 @@ The installer checks system dependencies, compiles with CMake (`fyzenor_core` + 
 
 ### Manual Build from Source
 
-Prerequisites: a C++17 compiler (`g++`/`clang++`), `cmake`, `libncursesw5-dev` (or `ncurses`), and `lua` (`5.4` or `5.5` development headers). Optional runtime tools: `ffmpeg`, `bat`, `ripgrep`, `zip`, `lazygit`, and `xclip`/`wl-copy`.
+Prerequisites: a C++17 compiler (`g++`/`clang++`), `cmake`, `libncursesw5-dev` (or Homebrew `ncurses` on macOS), and `lua` (`5.4` or `5.5` development headers). On macOS: `brew install cmake ncurses lua pkg-config`. Optional runtime tools: `ffmpeg`, `bat`, `ripgrep`, `zip`, `lazygit`, and `xclip`/`wl-copy`.
 
 ```bash
 git clone https://github.com/Bimbok/fyzenor.git

@@ -17,7 +17,6 @@
 #include <pwd.h>
 #include <signal.h>
 #include <sstream>
-#include <sys/inotify.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>

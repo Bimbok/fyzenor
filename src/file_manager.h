@@ -226,13 +226,13 @@ private:
   std::condition_variable queueCv;
   std::mutex resultMutex;
 
-  // Auto-Update (Inotify) State
-  int inotifyFd = -1;
+  // Auto-Update (FS Watcher: inotify on Linux, kqueue on macOS) State
+  int fsWatchFd = -1;
   std::map<int, fs::path> watchDescriptors;
-  std::mutex inotifyMutex;
-  std::thread inotifyThread;
-  std::atomic<bool> stopInotify{false};
-  std::atomic<bool> inotifyTriggered{false};
+  std::mutex fsWatchMutex;
+  std::thread fsWatchThread;
+  std::atomic<bool> stopFsWatch{false};
+  std::atomic<bool> fsWatchTriggered{false};
   std::atomic<bool> devicesTriggered{false};
 
   // Async Background Tasks State
@@ -310,12 +310,16 @@ public:
 
   ~FileManager();
 
-  // --- Auto-Update (Inotify) Functions ---
-  void initInotify();
+  // --- Auto-Update (FS Watcher) Functions ---
+  std::vector<fs::path> collectWatchPaths();
 
-  void inotifyWorker();
+  void closeFsWatchDescriptors();
 
-  void updateInotifyWatches();
+  void initFsWatcher();
+
+  void fsWatcherWorker();
+
+  void updateFsWatches();
 
   // --- Directory Item Count Cache (Bounded, skips slow virtual mounts) ---
   uintmax_t getCachedDirItemCount(const fs::path& dirPath);
@@ -446,6 +450,8 @@ public:
 
   TrashInfo getTrashInfo(const fs::path& trashFile);
 
+  fs::path getTrashInfoFilePath(const fs::path& trashedFile) const;
+
   fs::path getTrashFilesPath();
 
   fs::path getMountPoint(const fs::path& path);
@@ -455,6 +461,8 @@ public:
   bool moveToTrash(const fs::path& path);
 
   fs::path findTrashedFile(const fs::path& origPath);
+
+  bool restoreTrashItem(const fs::path& trashedPath);
 
   void handleUndoTrash();
 
@@ -533,8 +541,8 @@ public:
 
   std::vector<DeviceInfo> detectDevices();
 
-  void runGioMountCommand(const std::string& startMsg, const std::string& okMsg,
-                          const std::string& failPrefix, const std::string& cmd);
+  void runMountCommand(const std::string& startMsg, const std::string& okMsg,
+                       const std::string& failPrefix, const std::string& cmd);
 
   void mountDevice(const DeviceInfo& dev);
 

@@ -43,15 +43,30 @@ for arg in "$@"; do
     esac
 done
 
-# Detect Termux environment
+# Detect platform environment (Termux / macOS / Linux)
 IS_TERMUX=false
 if [ -n "$TERMUX_VERSION" ] || [ -d "/data/data/com.termux/files/usr" ]; then
     IS_TERMUX=true
 fi
 
+IS_MACOS=false
+if [ "$(uname -s)" = "Darwin" ]; then
+    IS_MACOS=true
+fi
+
 # Determine target paths
 if $IS_TERMUX; then
     PREFIX_PATH="${PREFIX:-/data/data/com.termux/files/usr}"
+    INSTALL_PATH="$PREFIX_PATH/bin/fyzenor"
+    SYMLINK_PATH="$PREFIX_PATH/bin/fm"
+    DESKTOP_DIR=""
+    PIXMAPS_DIR=""
+elif $IS_MACOS; then
+    if command -v brew &>/dev/null; then
+        PREFIX_PATH="$(brew --prefix)"
+    else
+        PREFIX_PATH="/usr/local"
+    fi
     INSTALL_PATH="$PREFIX_PATH/bin/fyzenor"
     SYMLINK_PATH="$PREFIX_PATH/bin/fm"
     DESKTOP_DIR=""
@@ -71,7 +86,7 @@ PINS_FILE="$HOME/.fm_pins"
 
 # Helper function to run commands with/without sudo
 run_cmd() {
-    if [ "$(id -u)" -eq 0 ] || $IS_TERMUX; then
+    if [ "$(id -u)" -eq 0 ] || $IS_TERMUX || { $IS_MACOS && { [ -w "$PREFIX_PATH/bin" ] || [ -w "$PREFIX_PATH" ]; }; }; then
         "$@"
     else
         if command -v sudo &>/dev/null; then

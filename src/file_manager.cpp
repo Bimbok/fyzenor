@@ -17,7 +17,6 @@
 #include <pwd.h>
 #include <signal.h>
 #include <sstream>
-#include <sys/inotify.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -299,7 +298,7 @@ FileManager::FileManager(const std::string& startPath, const std::string& choose
   sizeWorker = std::thread(&FileManager::processSizeQueue, this);
   previewWorker = std::thread(&FileManager::processPreviewWorker, this);
   gridThumbnailWorker = std::thread(&FileManager::processGridThumbnailWorker, this);
-  initInotify();
+  initFsWatcher();
 
   std::string targetSelection = "";
   if (!startPath.empty()) {
@@ -447,12 +446,14 @@ FileManager::~FileManager() {
   if (gridThumbnailWorker.joinable())
     gridThumbnailWorker.join();
 
-  stopInotify = true;
-  if (inotifyFd >= 0) {
-    close(inotifyFd);
+  stopFsWatch = true;
+  if (fsWatchFd >= 0) {
+    close(fsWatchFd);
+    fsWatchFd = -1;
   }
-  if (inotifyThread.joinable())
-    inotifyThread.join();
+  if (fsWatchThread.joinable())
+    fsWatchThread.join();
+  closeFsWatchDescriptors();
 
   if (winPinned)
     delwin(winPinned);
@@ -1346,7 +1347,7 @@ bool FileManager::ensureValidCurrentPath() {
         tabs[inactiveIdx].currentFiles.clear();
       }
     }
-    updateInotifyWatches();
+    updateFsWatches();
     setStatus("Current directory was removed; navigated up to " + currentPath.string());
     clearok(curscr, TRUE);
     redrawwin(stdscr);
@@ -1372,7 +1373,7 @@ void FileManager::reloadAll() {
       tabs[inactiveIdx].currentFiles.clear();
     }
   }
-  updateInotifyWatches();
+  updateFsWatches();
 }
 
 void FileManager::toggleHidden() {

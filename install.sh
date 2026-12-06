@@ -54,15 +54,37 @@ for arg in "$@"; do
     esac
 done
 
-# Detect Termux environment
+# Detect platform environment (Termux / macOS / Linux)
 IS_TERMUX=false
 if [ -n "$TERMUX_VERSION" ] || [ -d "/data/data/com.termux/files/usr" ]; then
     IS_TERMUX=true
 fi
 
+IS_MACOS=false
+if [ "$(uname -s)" = "Darwin" ]; then
+    IS_MACOS=true
+fi
+
 # Determine target directories
 if $IS_TERMUX; then
     PREFIX_PATH="${PREFIX:-/data/data/com.termux/files/usr}"
+    INSTALL_PATH="$PREFIX_PATH/bin/fyzenor"
+    SYMLINK_PATH="$PREFIX_PATH/bin/fm"
+    DESKTOP_DIR=""
+    PIXMAPS_DIR=""
+elif $IS_MACOS; then
+    if command -v brew &>/dev/null; then
+        PREFIX_PATH="$(brew --prefix)"
+        NCURSES_PREFIX="$(brew --prefix ncurses 2>/dev/null || echo "")"
+        if [ -n "$NCURSES_PREFIX" ] && [ -d "$NCURSES_PREFIX/lib/pkgconfig" ]; then
+            export PKG_CONFIG_PATH="$NCURSES_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+            export CMAKE_PREFIX_PATH="$NCURSES_PREFIX;$PREFIX_PATH${CMAKE_PREFIX_PATH:+;$CMAKE_PREFIX_PATH}"
+        else
+            export CMAKE_PREFIX_PATH="$PREFIX_PATH${CMAKE_PREFIX_PATH:+;$CMAKE_PREFIX_PATH}"
+        fi
+    else
+        PREFIX_PATH="/usr/local"
+    fi
     INSTALL_PATH="$PREFIX_PATH/bin/fyzenor"
     SYMLINK_PATH="$PREFIX_PATH/bin/fm"
     DESKTOP_DIR=""
@@ -82,7 +104,7 @@ PINS_FILE="$HOME/.fm_pins"
 
 # Helper function to run commands with/without sudo
 run_cmd() {
-    if [ "$(id -u)" -eq 0 ] || $IS_TERMUX; then
+    if [ "$(id -u)" -eq 0 ] || $IS_TERMUX || { $IS_MACOS && { [ -w "$PREFIX_PATH/bin" ] || [ -w "$PREFIX_PATH" ]; }; }; then
         "$@"
     else
         if command -v sudo &>/dev/null; then
@@ -181,7 +203,8 @@ check_lua_dev() {
     fi
     if [ -f /usr/include/lua.h ] || [ -f /usr/include/lua5.5/lua.h ] || \
        [ -f /usr/include/lua5.4/lua.h ] || [ -f /usr/include/lua5.3/lua.h ] || \
-       [ -f /usr/local/include/lua.h ] || [ -f "${PREFIX_PATH}/include/lua.h" ]; then
+       [ -f /usr/local/include/lua.h ] || [ -f "${PREFIX_PATH}/include/lua.h" ] || \
+       [ -f "${PREFIX_PATH}/include/lua/lua.h" ]; then
         return 0
     fi
     return 1
@@ -193,7 +216,9 @@ check_ncurses_dev() {
         return 0
     fi
     if [ -f /usr/include/ncursesw/ncurses.h ] || [ -f /usr/include/ncurses.h ] || \
-       [ -f /usr/include/curses.h ] || [ -f "${PREFIX_PATH}/include/ncurses.h" ]; then
+       [ -f /usr/include/curses.h ] || [ -f "${PREFIX_PATH}/include/ncurses.h" ] || \
+       [ -f "${PREFIX_PATH}/opt/ncurses/include/ncursesw/ncurses.h" ] || \
+       [ -f "${PREFIX_PATH}/opt/ncurses/include/ncurses.h" ]; then
         return 0
     fi
     return 1
@@ -312,7 +337,7 @@ fi
 # 3. Dependencies Check
 echo -e "${BLUE}Checking build and runtime dependencies...${NC}"
 COMPILER="g++"
-if $IS_TERMUX; then
+if $IS_TERMUX || $IS_MACOS; then
     COMPILER="clang++"
 elif ! check_dep "g++" && check_dep "clang++"; then
     COMPILER="clang++"
@@ -378,7 +403,7 @@ cd build || exit 1
 
 NPROC=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)
 
-if cmake .. && cmake --build . -j"$NPROC"; then
+if cmake -DCMAKE_BUILD_TYPE=Release .. && cmake --build . -j"$NPROC"; then
     echo -e "${GREEN}✓ Compilation successful using $NPROC parallel jobs!${NC}"
     if command -v ctest &>/dev/null; then
         ctest --output-on-failure || {

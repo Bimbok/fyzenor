@@ -33,3 +33,10 @@ target_compile_options(fyzenor_core PRIVATE -Wall -Wextra)
 add_executable(fyzenor src/main.cpp)
 target_link_libraries(fyzenor PRIVATE fyzenor_core)
 target_compile_options(fyzenor PRIVATE -Wall -Wextra)
+
+# Unit tests
+enable_testing()
+add_executable(fyzenor_tests tests/unit_tests.cpp)
+target_link_libraries(fyzenor_tests PRIVATE fyzenor_core)
+target_compile_options(fyzenor_tests PRIVATE -Wall -Wextra)
+add_test(NAME fyzenor_unit_tests COMMAND fyzenor_tests)

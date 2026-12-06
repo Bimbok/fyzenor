@@ -12,17 +12,24 @@ find_package(Curses REQUIRED)
 # Find Lua
 find_package(Lua REQUIRED)
 
-# Define the executable and its sources
-add_executable(fyzenor
-    src/main.cpp
+# Core library shared between main executable and unit tests
+add_library(fyzenor_core STATIC
     src/utils.cpp
     src/file_entry.cpp
     src/file_manager.cpp
+    src/fm_render.cpp
+    src/fm_overlays.cpp
+    src/fm_workers.cpp
+    src/fm_ops.cpp
+    src/fm_input.cpp
     src/plugin_manager.cpp
 )
 
-# Include directories
-target_include_directories(fyzenor PRIVATE src ${CURSES_INCLUDE_DIRS} ${LUA_INCLUDE_DIR})
+target_include_directories(fyzenor_core PUBLIC src ${CURSES_INCLUDE_DIRS} ${LUA_INCLUDE_DIR})
+target_link_libraries(fyzenor_core PUBLIC ${CURSES_LIBRARIES} ${LUA_LIBRARIES} pthread)
+target_compile_options(fyzenor_core PRIVATE -Wall -Wextra)
 
-# Link libraries
-target_link_libraries(fyzenor PRIVATE ${CURSES_LIBRARIES} ${LUA_LIBRARIES} pthread)
+# Main executable
+add_executable(fyzenor src/main.cpp)
+target_link_libraries(fyzenor PRIVATE fyzenor_core)
+target_compile_options(fyzenor PRIVATE -Wall -Wextra)

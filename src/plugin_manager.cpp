@@ -1,6 +1,7 @@
 #include "plugin_manager.h"
 #include "file_manager.h"
 #include "utils.h"
+#include <cstring>
 #include <iostream>
 #include <fstream>
 #include <filesystem>

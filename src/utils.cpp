@@ -1321,10 +1321,12 @@ void loadConfiguration() {
 std::string urlDecode(const std::string& str) {
   std::string decoded = "";
   for (size_t i = 0; i < str.length(); ++i) {
-    if (str[i] == '%' && i + 2 < str.length()) {
+    if (str[i] == '%' && i + 2 < str.length() &&
+        std::isxdigit(static_cast<unsigned char>(str[i + 1])) &&
+        std::isxdigit(static_cast<unsigned char>(str[i + 2]))) {
       std::string hex = str.substr(i + 1, 2);
       try {
-        char val = (char)std::stoul(hex, nullptr, 16);
+        char val = static_cast<char>(std::stoul(hex, nullptr, 16));
         decoded += val;
       } catch (...) {
         decoded += str[i];
@@ -1508,6 +1510,9 @@ std::string getAspectRatioLabel(int w, int h) {
 
 std::string getFileTypeDescription(const std::string& ext, bool isDir, bool isSymlink, mode_t mode, uintmax_t dirItemCount) {
   if (isDir) {
+    if (dirItemCount > 1000) {
+      return "Directory (1000+ items)";
+    }
     if (dirItemCount > 0) {
       return "Directory (" + std::to_string(dirItemCount) + " item" + (dirItemCount == 1 ? "" : "s") + ")";
     }

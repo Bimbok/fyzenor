@@ -1500,7 +1500,7 @@ void FileManager::closeTab() {
 }
 
 void FileManager::switchTab(size_t index) {
-  if (index >= tabs.size())
+  if (index >= tabs.size() || index == activeTabIndex)
     return;
   clearDirectRender();
 

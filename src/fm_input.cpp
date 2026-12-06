@@ -670,11 +670,15 @@ void FileManager::run() {
       }
       continue;
     }
-    needsRedraw = true;
+    bool clearedStatus = false;
     if (ch != ERR) {
       std::lock_guard<std::mutex> lock(statusMutex);
-      statusMessage = "";
+      if (!statusMessage.empty()) {
+        statusMessage.clear();
+        clearedStatus = true;
+      }
     }
+    needsRedraw = true;
 
     // Check for custom key bindings macro first!
     if (!focusPinned && ch != ERR) {
@@ -873,25 +877,29 @@ void FileManager::run() {
       continue;
     }
     if (ch == '[') {
-      if (activeTabIndex > 0) {
-        switchTab(activeTabIndex - 1);
+      size_t targetIdx = (activeTabIndex > 0) ? (activeTabIndex - 1) : (tabs.size() - 1);
+      if (targetIdx != activeTabIndex) {
+        switchTab(targetIdx);
       } else {
-        switchTab(tabs.size() - 1);
+        needsRedraw = clearedStatus;
       }
       continue;
     }
     if (ch == ']') {
-      if (activeTabIndex < tabs.size() - 1) {
-        switchTab(activeTabIndex + 1);
+      size_t targetIdx = (activeTabIndex < tabs.size() - 1) ? (activeTabIndex + 1) : 0;
+      if (targetIdx != activeTabIndex) {
+        switchTab(targetIdx);
       } else {
-        switchTab(0);
+        needsRedraw = clearedStatus;
       }
       continue;
     }
     if (ch >= '0' && ch <= '9') {
       size_t targetIdx = (ch == '0') ? 9 : (ch - '1');
-      if (targetIdx < tabs.size()) {
+      if (targetIdx < tabs.size() && targetIdx != activeTabIndex) {
         switchTab(targetIdx);
+      } else {
+        needsRedraw = clearedStatus;
       }
       continue;
     }

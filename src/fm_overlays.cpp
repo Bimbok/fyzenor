@@ -1262,7 +1262,8 @@ void FileManager::drawHelpOverlay() {
                                       {"1 - 9, 0", "Jump directly to tab 1 - 10"},
                                       {"F5 / Ctrl+R", "Refresh directory & reload icons"},
                                       {"?", "Toggle this keybindings help"},
-                                      {"q", "Quit Fyzenor"}};
+                                      {"q", "Quit Fyzenor (cd on exit)"},
+                                      {"Q", "Quit without changing shell dir"}};
 
   int h = std::min(height - 4, 32);
   if (h < 20)

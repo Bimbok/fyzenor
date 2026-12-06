@@ -562,6 +562,7 @@ fyzenor [options] [path]
 | `[path]`               | Directory to open, or file to highlight and select on startup.  |
 | `--chooser-file <file>`| Write chosen files to this file upon exit (file chooser mode). |
 | `--cwd-file <file>`    | Write the final current working directory to this file on exit.|
+| `--shell-init <shell>` | Print shell wrapper function (`bash`, `zsh`, `fish`, `nu`).    |
 | `-v`, `--version`      | Display the current version of Fyzenor.                         |
 | `-h`, `--help`         | Show the help message and exit.                                |
 
@@ -574,6 +575,26 @@ fyzenor src/main.cpp
 
 # Use as a file chooser
 fyzenor --chooser-file=/tmp/selected.txt
+```
+
+### Shell Wrapper (`fy` — Auto `cd` on Exit)
+
+Add the snippet below to your shell config so running `fy` automatically `cd`s your terminal into the last visited directory when pressing <kbd>q</kbd> (press <kbd>Q</kbd> to quit without changing directories):
+
+```bash
+# Bash (~/.bashrc) or Zsh (~/.zshrc)
+eval "$(fyzenor --shell-init bash)" # or zsh
+```
+
+```fish
+# Fish (~/.config/fish/config.fish)
+fyzenor --shell-init fish | source
+```
+
+```nu
+# Nushell (~/.config/nushell/config.nu)
+fyzenor --shell-init nu | save -f ~/.cache/fyzenor-init.nu
+source ~/.cache/fyzenor-init.nu
 ```
 
 ---
@@ -779,7 +800,8 @@ flowchart TD
 | `m`            | Show **Devices & Mounts** overlay (detect, mount, unmount USB drives & Android phones) |
 | `:`            | **Execute Shell Command** (suspend TUI / background `&`) |
 | `?`            | Show **Interactive Keybindings Modal** (spacious scrollable 2-column shortcut overlay) |
-| `q`            | Quit Fyzenor                                |
+| `q`            | Quit Fyzenor (updates shell directory with `fy` wrapper) |
+| `Q`            | Quit Fyzenor **without** changing shell working directory |
 
 ### Tab Controls
 

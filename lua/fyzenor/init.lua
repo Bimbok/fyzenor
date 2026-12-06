@@ -366,6 +366,7 @@ function M.open(target_path, opts)
         "  " .. (km.grep_in_directory or "disabled") .. "        Grep in directory",
         "  C            Choose current directory (chooser mode)",
         "  q            Cancel and close",
+        "  Q            Cancel and close (keep Neovim cwd)",
       }, "\n")
       vim.notify(help_text, vim.log.levels.INFO, { title = "Fyzenor Help" })
     end, { buffer = buf, nowait = true, desc = "Fyzenor: Show keybindings help" })

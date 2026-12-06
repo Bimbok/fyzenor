@@ -1605,4 +1605,58 @@ std::string getFileTypeDescription(const std::string& ext, bool isDir, bool isSy
   return "Regular File";
 }
 
+std::string getShellInitScript(const std::string& shellName) {
+  std::string sh = shellName;
+  std::transform(sh.begin(), sh.end(), sh.begin(), ::tolower);
+
+  if (sh == "bash" || sh == "zsh") {
+    return
+        "fy() {\n"
+        "  local tmp\n"
+        "  tmp=\"$(mktemp -t \"fyzenor-cwd.XXXXXX\")\" || return\n"
+        "  command fyzenor \"$@\" --cwd-file=\"$tmp\"\n"
+        "  if [ -f \"$tmp\" ]; then\n"
+        "    local cwd\n"
+        "    cwd=\"$(command cat -- \"$tmp\")\"\n"
+        "    if [ -n \"$cwd\" ] && [ \"$cwd\" != \"$PWD\" ] && [ -d \"$cwd\" ]; then\n"
+        "      builtin cd -- \"$cwd\"\n"
+        "    fi\n"
+        "    rm -f -- \"$tmp\"\n"
+        "  fi\n"
+        "}\n";
+  }
+
+  if (sh == "fish") {
+    return
+        "function fy\n"
+        "  set -l tmp (mktemp -t \"fyzenor-cwd.XXXXXX\")\n"
+        "  command fyzenor $argv --cwd-file=\"$tmp\"\n"
+        "  if test -f \"$tmp\"\n"
+        "    set -l cwd (command cat -- \"$tmp\")\n"
+        "    if test -n \"$cwd\" -a \"$cwd\" != \"$PWD\" -a -d \"$cwd\"\n"
+        "      builtin cd -- \"$cwd\"\n"
+        "    end\n"
+        "    rm -f -- \"$tmp\"\n"
+        "  end\n"
+        "end\n";
+  }
+
+  if (sh == "nu" || sh == "nushell") {
+    return
+        "def --env fy [...args] {\n"
+        "  let tmp = (mktemp -t \"fyzenor-cwd.XXXXXX\")\n"
+        "  ^fyzenor ...$args --cwd-file=($tmp)\n"
+        "  if ($tmp | path exists) {\n"
+        "    let cwd = (open $tmp | str trim)\n"
+        "    if ($cwd != \"\") and ($cwd != $env.PWD) and ($cwd | path exists) {\n"
+        "      cd $cwd\n"
+        "    }\n"
+        "    rm -fp $tmp\n"
+        "  }\n"
+        "}\n";
+  }
+
+  return "";
+}
+
 

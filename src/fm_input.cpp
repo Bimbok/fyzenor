@@ -689,7 +689,7 @@ void FileManager::run() {
       }
     }
 
-    if (ch == 'q') {
+    if (ch == 'q' || ch == 'Q') {
       bool active = false;
       {
         std::lock_guard<std::mutex> lock(taskMutex);
@@ -706,6 +706,9 @@ void FileManager::run() {
           needsRedraw = true;
           continue;
         }
+      }
+      if (ch == 'Q') {
+        cwdFile.clear();
       }
       return;
     }

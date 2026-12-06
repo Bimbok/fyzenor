@@ -2,6 +2,28 @@
 #include "utils.h"
 #include <iostream>
 
+namespace {
+bool parseFlagValue(int& i, int argc, char* argv[], const std::string& flag, std::string& out,
+                    bool& matched) {
+  std::string arg = argv[i];
+  if (arg == flag) {
+    matched = true;
+    if (i + 1 < argc) {
+      out = argv[++i];
+      return true;
+    }
+    return false;
+  }
+  if (arg.rfind(flag + "=", 0) == 0) {
+    matched = true;
+    out = arg.substr(flag.length() + 1);
+    return true;
+  }
+  matched = false;
+  return false;
+}
+} // namespace
+
 int main(int argc, char* argv[]) {
   globalStartTime = std::chrono::steady_clock::now();
   std::string startPath = "";
@@ -10,6 +32,9 @@ int main(int argc, char* argv[]) {
 
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
+    bool matched = false;
+    std::string val;
+
     if (arg == "-v" || arg == "--version") {
       std::cout << "Fyzenor version " << FYZENOR_VERSION << std::endl;
       return 0;
@@ -22,21 +47,29 @@ int main(int argc, char* argv[]) {
       std::cout << "  --chooser-file <file> Write chosen files to this file on exit" << std::endl;
       std::cout << "  --cwd-file <file>     Write the last working directory to this file on exit"
                 << std::endl;
+      std::cout << "  --shell-init <shell>  Print shell wrapper (bash, zsh, fish, nu)" << std::endl;
       std::cout << "  -v, --version         Show version information" << std::endl;
       std::cout << "  -h, --help            Show this help message" << std::endl;
       return 0;
-    } else if (arg == "--chooser-file") {
-      if (i + 1 < argc) {
-        chooserFile = argv[++i];
+    } else if (parseFlagValue(i, argc, argv, "--shell-init", val, matched) || matched) {
+      std::string script = getShellInitScript(val);
+      if (script.empty()) {
+        std::cerr << "Unsupported or missing shell: '" << val
+                  << "'. Supported: bash, zsh, fish, nu" << std::endl;
+        return 1;
       }
-    } else if (arg.rfind("--chooser-file=", 0) == 0) {
-      chooserFile = arg.substr(15);
-    } else if (arg == "--cwd-file") {
-      if (i + 1 < argc) {
-        cwdFile = argv[++i];
+      std::cout << script;
+      return 0;
+    } else if (parseFlagValue(i, argc, argv, "--chooser-file", chooserFile, matched) || matched) {
+      if (chooserFile.empty()) {
+        std::cerr << "Missing value for --chooser-file" << std::endl;
+        return 1;
       }
-    } else if (arg.rfind("--cwd-file=", 0) == 0) {
-      cwdFile = arg.substr(11);
+    } else if (parseFlagValue(i, argc, argv, "--cwd-file", cwdFile, matched) || matched) {
+      if (cwdFile.empty()) {
+        std::cerr << "Missing value for --cwd-file" << std::endl;
+        return 1;
+      }
     } else if (!arg.empty() && arg[0] != '-') {
       if (startPath.empty()) {
         startPath = arg;

@@ -152,12 +152,35 @@ static void testCacheAndTrashPathsAndGridLayout() {
   }
 }
 
+static void testShellInitScripts() {
+  std::string bash = getShellInitScript("bash");
+  std::string zsh = getShellInitScript("Zsh");
+  std::string fish = getShellInitScript("fish");
+  std::string nu = getShellInitScript("nu");
+  std::string nushell = getShellInitScript("nushell");
+
+  TEST_CHECK(!bash.empty() && bash == zsh);
+  TEST_CHECK(bash.find("fy()") != std::string::npos);
+  TEST_CHECK(bash.find("--cwd-file=\"$tmp\"") != std::string::npos);
+
+  TEST_CHECK(fish.find("function fy") != std::string::npos);
+  TEST_CHECK(fish.find("--cwd-file=\"$tmp\"") != std::string::npos);
+
+  TEST_CHECK(!nu.empty() && nu == nushell);
+  TEST_CHECK(nu.find("def --env fy") != std::string::npos);
+  TEST_CHECK(nu.find("--cwd-file=($tmp)") != std::string::npos);
+
+  TEST_CHECK(getShellInitScript("unknown").empty());
+  TEST_CHECK(getShellInitScript("").empty());
+}
+
 int main() {
   testUtf8AndTruncation();
   testShellEscapeAndFuzzyAndUrl();
   testFormatSizeAndFileTypes();
   testImageHeaderParsing();
   testCacheAndTrashPathsAndGridLayout();
+  testShellInitScripts();
   std::cout << "All fyzenor unit tests passed!" << std::endl;
   return 0;
 }

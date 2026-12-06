@@ -44,7 +44,7 @@ for arg in "$@"; do
             echo -e "${BOLD}Fyzenor Installer & Manager${NC}"
             echo -e "Usage: ./install.sh [OPTIONS]\n"
             echo -e "Options:"
-            echo -e "  ${YELLOW}--stable${NC}       Install / update Stable channel (default, v4.3.0 on main branch)"
+            echo -e "  ${YELLOW}--stable${NC}       Install / update Stable channel (default, v4.4.0 on main branch)"
             echo -e "  ${YELLOW}--beta${NC}         Install / update Beta channel (development preview on beta branch)"
             echo -e "  ${YELLOW}--uninstall${NC}    Uninstall Fyzenor binary, symlink, desktop entry, and icons"
             echo -e "  ${YELLOW}--purge${NC}        When used with --uninstall, also delete ~/.config/fyzenor, ~/.cache/fyzenor, and ~/.fm_pins"
@@ -240,12 +240,12 @@ if [ ! -f "src/main.cpp" ]; then
 
         if [ -z "$BETA_HASH" ]; then
             echo -e "${YELLOW}Notice: 'beta' branch not found on remote repository.${NC}"
-            echo -e "${CYAN}→ Automatically falling back to latest STABLE release (v4.3.0)...${NC}\n"
+            echo -e "${CYAN}→ Automatically falling back to latest STABLE release (v4.4.0)...${NC}\n"
             TARGET_BRANCH="main"
         elif [ -n "$MAIN_HASH" ] && [ "$BETA_HASH" = "$MAIN_HASH" ]; then
-            echo -e "${YELLOW}Notice: The 'beta' channel is currently identical to / merged into stable (v4.3.0).${NC}"
+            echo -e "${YELLOW}Notice: The 'beta' channel is currently identical to / merged into stable (v4.4.0).${NC}"
             echo -e "${YELLOW}        There are no newer preview commits ahead of stable at this time.${NC}"
-            echo -e "${CYAN}→ Automatically installing the latest tested STABLE release (v4.3.0)...${NC}\n"
+            echo -e "${CYAN}→ Automatically installing the latest tested STABLE release (v4.4.0)...${NC}\n"
             TARGET_BRANCH="main"
         fi
     fi
@@ -285,9 +285,9 @@ elif [ -d ".git" ]; then
         else
             COMMITS_AHEAD=$(git rev-list --count origin/main..origin/beta 2>/dev/null || echo 0)
             if [ "$COMMITS_AHEAD" -le 0 ]; then
-                echo -e "${YELLOW}Notice: The 'beta' channel has no new commits ahead of stable (v4.3.0 is up to date).${NC}"
+                echo -e "${YELLOW}Notice: The 'beta' channel has no new commits ahead of stable (v4.4.0 is up to date).${NC}"
                 echo -e "${YELLOW}        All beta features have been merged into the official stable release.${NC}"
-                echo -e "${CYAN}→ Automatically installing the latest STABLE release (v4.3.0)...${NC}\n"
+                echo -e "${CYAN}→ Automatically installing the latest STABLE release (v4.4.0)...${NC}\n"
                 TARGET_BRANCH="main"
             else
                 echo -e "${GREEN}✓ Active beta preview detected (${COMMITS_AHEAD} commit(s) ahead of stable).${NC}\n"
@@ -306,7 +306,7 @@ fi
 if [ "$TARGET_BRANCH" = "beta" ]; then
     echo -e "${YELLOW}Installing Channel: BETA (Cutting-edge preview on beta branch)${NC}\n"
 else
-    echo -e "${GREEN}Installing Channel: STABLE (v4.3.0 - Tested production release)${NC}\n"
+    echo -e "${GREEN}Installing Channel: STABLE (v4.4.0 - Tested production release)${NC}\n"
 fi
 
 # 3. Dependencies Check
@@ -568,22 +568,22 @@ fi
 echo -e "\n${GREEN}╔══════════════════════════════════════════════════════════╗${NC}"
 echo -e "${GREEN}║             Installation Completed Successfully!         ║${NC}"
 echo -e "${GREEN}╚══════════════════════════════════════════════════════════╝${NC}"
-echo -e "🚀 Run ${BOLD}${YELLOW}fyzenor${NC} or shortcut ${BOLD}${YELLOW}fm${NC} to start."
-echo -e "ℹ️  Version: ${BLUE}$("$INSTALL_PATH" --version 2>/dev/null || echo "v4.3.0")${NC}"
-echo -e "⚙️  Config directory: ${BLUE}$CONFIG_DIR${NC}"
+echo -e "[RUN]       Run ${BOLD}${YELLOW}fyzenor${NC} or shortcut ${BOLD}${YELLOW}fm${NC} to start."
+echo -e "[VER]       Version: ${BLUE}$("$INSTALL_PATH" --version 2>/dev/null || echo "v4.4.0")${NC}"
+echo -e "[CFG]       Config directory: ${BLUE}$CONFIG_DIR${NC}"
 USER_SHELL=$(basename "${SHELL:-bash}")
 case "$USER_SHELL" in
     fish)
-        echo -e "🐚 Auto-cd shell wrapper (Fish): ${YELLOW}fyzenor --shell-init fish | source${NC}"
+        echo -e "[SHELL]     Auto-cd wrapper (Fish): ${YELLOW}fyzenor --shell-init fish | source${NC}"
         ;;
     zsh)
-        echo -e "🐚 Auto-cd shell wrapper (Zsh):  ${YELLOW}eval \"\$(fyzenor --shell-init zsh)\"${NC}"
+        echo -e "[SHELL]     Auto-cd wrapper (Zsh):  ${YELLOW}eval \"\$(fyzenor --shell-init zsh)\"${NC}"
         ;;
     nu|nushell)
-        echo -e "🐚 Auto-cd shell wrapper (Nu):   ${YELLOW}fyzenor --shell-init nu | save -f ~/.cache/fyzenor-init.nu${NC}"
+        echo -e "[SHELL]     Auto-cd wrapper (Nu):   ${YELLOW}fyzenor --shell-init nu | save -f ~/.cache/fyzenor-init.nu${NC}"
         ;;
     *)
-        echo -e "🐚 Auto-cd shell wrapper (Bash): ${YELLOW}eval \"\$(fyzenor --shell-init bash)\"${NC}"
+        echo -e "[SHELL]     Auto-cd wrapper (Bash): ${YELLOW}eval \"\$(fyzenor --shell-init bash)\"${NC}"
         ;;
 esac
-echo -e "🗑️  To uninstall at any time: ${YELLOW}./uninstall.sh${NC} (or ./install.sh --uninstall)\n"
+echo -e "[UNINSTALL] Run ${YELLOW}./uninstall.sh${NC} (or ./install.sh --uninstall)\n"

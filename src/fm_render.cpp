@@ -715,8 +715,8 @@ void FileManager::drawTabs() {
     attroff(COLOR_PAIR(6) | A_BOLD);
   }
 
-  std::string viewBadge = (viewMode == ViewMode::VIEW_GRID) ? " [󰕰 Grid: V] " : " [󰈹 Columns: V] ";
-  int badgeW = (int)viewBadge.length();
+  std::string viewBadge = (viewMode == ViewMode::VIEW_GRID) ? " \U000F0570 Grid: V " : " \U000F0571 Columns: V ";
+  int badgeW = (int)utf8_length(viewBadge);
   if (width - badgeW - 2 > x + 2) {
     attron(COLOR_PAIR(viewMode == ViewMode::VIEW_GRID ? 5 : 6) | A_BOLD);
     mvprintw(0, width - badgeW - 2, "%s", viewBadge.c_str());
@@ -1238,29 +1238,17 @@ void FileManager::drawGridCard(WINDOW* win, const FileEntry& file, int cx, int c
 
   // Row 0: Top card border
   wattron(win, borderAttr);
-  mvwprintw(win, cy, cx, "%s", isSelected ? "╔" : "╭");
+  mvwprintw(win, cy, cx, "╭");
   for (int b = 1; b < cardW - 1; ++b) {
-    wprintw(win, "%s", isSelected ? "═" : "─");
+    wprintw(win, "─");
   }
-  wprintw(win, "%s", isSelected ? "╗" : "╮");
+  wprintw(win, "╮");
   wattroff(win, borderAttr);
 
   if (isVid && cardW >= 8) {
     wattron(win, COLOR_PAIR(style.pair) | A_BOLD);
     mvwprintw(win, cy, cx + 2, "");
     wattroff(win, COLOR_PAIR(style.pair) | A_BOLD);
-  }
-
-  if (isSelected && cardW >= 8) {
-    int diamondX = cx + cardW / 2;
-    if (isVid && diamondX <= cx + 3) {
-      diamondX = cx + 5;
-    }
-    if (!isMultiSelected || diamondX < cx + cardW - 6) {
-      wattron(win, COLOR_PAIR(18) | A_BOLD);
-      mvwprintw(win, cy, diamondX, "◆");
-      wattroff(win, COLOR_PAIR(18) | A_BOLD);
-    }
   }
 
   if (isMultiSelected && cardW >= 8) {
@@ -1275,8 +1263,8 @@ void FileManager::drawGridCard(WINDOW* win, const FileEntry& file, int cx, int c
 
   for (int cr = 1; cr <= 4; ++cr) {
     wattron(win, borderAttr);
-    mvwprintw(win, cy + cr, cx, "%s", isSelected ? "║" : "│");
-    mvwprintw(win, cy + cr, cx + cardW - 1, "%s", isSelected ? "║" : "│");
+    mvwprintw(win, cy + cr, cx, "│");
+    mvwprintw(win, cy + cr, cx + cardW - 1, "│");
     wattroff(win, borderAttr);
 
     if (innerAttr) wattron(win, innerAttr);
@@ -1336,8 +1324,8 @@ void FileManager::drawGridCard(WINDOW* win, const FileEntry& file, int cx, int c
 
   // Row 5: Filename line
   wattron(win, borderAttr);
-  mvwprintw(win, cy + 5, cx, "%s", isSelected ? "║" : "│");
-  mvwprintw(win, cy + 5, cx + cardW - 1, "%s", isSelected ? "║" : "│");
+  mvwprintw(win, cy + 5, cx, "│");
+  mvwprintw(win, cy + 5, cx + cardW - 1, "│");
   wattroff(win, borderAttr);
 
   int namePair = isSelected ? selPair : finalPair;
@@ -1348,26 +1336,20 @@ void FileManager::drawGridCard(WINDOW* win, const FileEntry& file, int cx, int c
     mvwaddch(win, cy + 5, cx + 1 + s, ' ');
   }
   std::string dispName = utf8_safe_truncate_middle(file.name, innerW);
-  std::string selDisp = dispName;
-  if (isSelected && (int)utf8_length(dispName) + 4 <= innerW) {
-    selDisp = "▸ " + dispName + " ◂";
-  } else if (isSelected && (int)utf8_length(dispName) + 2 <= innerW) {
-    selDisp = "▸" + dispName + "◂";
-  }
   int nameX = cx + 1 +
-              (innerW > (int)utf8_length(selDisp) ? (innerW - (int)utf8_length(selDisp)) / 2 : 0);
+              (innerW > (int)utf8_length(dispName) ? (innerW - (int)utf8_length(dispName)) / 2 : 0);
   if (isDimmed) wattron(win, A_DIM);
-  mvwprintw(win, cy + 5, nameX, "%s", selDisp.c_str());
+  mvwprintw(win, cy + 5, nameX, "%s", dispName.c_str());
   if (isDimmed) wattroff(win, A_DIM);
   wattroff(win, nameAttr);
 
   // Row 6: Bottom card border
   wattron(win, borderAttr);
-  mvwprintw(win, cy + 6, cx, "%s", isSelected ? "╚" : "╰");
+  mvwprintw(win, cy + 6, cx, "╰");
   for (int b = 1; b < cardW - 1; ++b) {
-    wprintw(win, "%s", isSelected ? "═" : "─");
+    wprintw(win, "─");
   }
-  wprintw(win, "%s", isSelected ? "╝" : "╯");
+  wprintw(win, "╯");
   wattroff(win, borderAttr);
 }
 
@@ -1476,16 +1458,10 @@ void FileManager::drawGridInspector(WINDOW* win, const std::vector<FileEntry>& p
   mvwprintw(win, inspY, 2, " %s ", selStyle.icon);
   wattroff(win, COLOR_PAIR(selStyle.pair) | A_BOLD);
 
+  int nameEndX = 2 + (int)utf8_length(selStyle.icon) + 2 + (int)utf8_length(nameStr) + 1;
   wattron(win, COLOR_PAIR(18) | A_BOLD);
   mvwprintw(win, inspY, 2 + (int)utf8_length(selStyle.icon) + 2, "%s ", nameStr.c_str());
   wattroff(win, COLOR_PAIR(18) | A_BOLD);
-
-  // Scroll indicator in center of divider line if more items below
-  if ((paneGridScrollRow + gl.visibleRows) * gl.numCols < paneFiles.size()) {
-    wattron(win, COLOR_PAIR(18) | A_BOLD);
-    mvwprintw(win, inspY, (mx - 7) / 2, " ▼ ▼ ▼ ");
-    wattroff(win, COLOR_PAIR(18) | A_BOLD);
-  }
 
   // Position / Selection badge on right
   std::string posBadge =
@@ -1493,9 +1469,21 @@ void FileManager::drawGridInspector(WINDOW* win, const std::vector<FileEntry>& p
   if (!paneMultiSelection.empty()) {
     posBadge += "• " + std::to_string(paneMultiSelection.size()) + " sel ";
   }
+  int posStartX = mx - 2 - (int)utf8_length(posBadge);
+
+  // Scroll indicator in center of divider line if more items below
+  if ((paneGridScrollRow + gl.visibleRows) * gl.numCols < paneFiles.size()) {
+    int indX = (mx - 3) / 2;
+    if (indX > nameEndX && indX + 3 < posStartX) {
+      wattron(win, COLOR_PAIR(18) | A_BOLD);
+      mvwprintw(win, inspY, indX, " \U000F0140 ");
+      wattroff(win, COLOR_PAIR(18) | A_BOLD);
+    }
+  }
+
   int posPair = paneMultiSelection.empty() ? 18 : 9;
   wattron(win, COLOR_PAIR(posPair) | A_BOLD);
-  mvwprintw(win, inspY, mx - 2 - (int)utf8_length(posBadge), "%s", posBadge.c_str());
+  mvwprintw(win, inspY, posStartX, "%s", posBadge.c_str());
   wattroff(win, COLOR_PAIR(posPair) | A_BOLD);
 
   // Clear content lines and draw vertical side borders
@@ -1509,33 +1497,9 @@ void FileManager::drawGridInspector(WINDOW* win, const std::vector<FileEntry>& p
     }
   }
 
-  // Determine vertical placement of inspector content lines for responsive line spacing
+  // Keep bottom inspector compact: 1 breathing row below divider when height >= 3
   int innerH = (my - 1) - (inspY + 1);
-  int line1Y = inspY + 1;
-  int line2Y = -1;
-  int line3Y = -1;
-
-  if (innerH == 2) {
-    line2Y = inspY + 2;
-  } else if (innerH == 3) {
-    line2Y = inspY + 2;
-    line3Y = inspY + 3;
-  } else if (innerH == 4) {
-    line2Y = inspY + 2;
-    line3Y = inspY + 4;
-  } else if (innerH == 5) {
-    line2Y = inspY + 3;
-    line3Y = inspY + 5;
-  } else if (innerH == 6 || innerH == 7) {
-    line1Y = inspY + 2;
-    line2Y = inspY + 4;
-    line3Y = inspY + 6;
-  } else if (innerH > 7) {
-    int pad = (innerH - 5) / 2;
-    line1Y = inspY + 1 + pad;
-    line2Y = line1Y + 2;
-    line3Y = line2Y + 2;
-  }
+  int line1Y = inspY + (innerH >= 2 ? 2 : 1);
 
   // Content Line 1: Type, Dimensions (if image), Size, Date, Permissions
   if (line1Y > 0 && line1Y < my - 1) {
@@ -1594,85 +1558,10 @@ void FileManager::drawGridInspector(WINDOW* win, const std::vector<FileEntry>& p
     std::string permSeg = " " + details.permissionsSymbolic;
     if (!details.ownerName.empty()) permSeg += " (" + details.ownerName + ")";
     printSeg(permSeg, 6, A_DIM);
-  }
 
-  // Content Line 2: Full Path with Breadcrumb Highlighting
-  if (line2Y > 0 && line2Y < my - 1) {
-    int pX = 2;
-    wattron(win, COLOR_PAIR(18) | A_BOLD);
-    mvwprintw(win, line2Y, pX, " ");
-    wattroff(win, COLOR_PAIR(18) | A_BOLD);
-    pX += 2;
-
-    std::string parentStr = selFile.path.parent_path().string();
-    if (!parentStr.empty() && parentStr.back() != '/') {
-      parentStr += "/";
-    }
-    std::string fileStr = selFile.name + (selFile.is_directory ? "/" : "");
     if (selFile.is_symlink && !details.symlinkTarget.empty()) {
-      fileStr += " 󰌷 " + details.symlinkTarget;
+      printSeg("󰌷 " + details.symlinkTarget, 3, 0);
     }
-
-    std::string quickTips = "[Enter] Open  [Space] Select  [s] Sort  [V] Columns";
-    int maxPathW = mx - pX - 2;
-    bool showQuickTipsOnLine2 = (line3Y <= 0 && maxPathW > (int)quickTips.length() + 25);
-    if (showQuickTipsOnLine2) {
-      maxPathW -= ((int)quickTips.length() + 4);
-    }
-
-    int fileLen = (int)utf8_length(fileStr);
-    int parentLen = (int)utf8_length(parentStr);
-    if (parentLen + fileLen <= maxPathW) {
-      wattron(win, COLOR_PAIR(6) | A_DIM);
-      mvwprintw(win, line2Y, pX, "%s", parentStr.c_str());
-      wattroff(win, COLOR_PAIR(6) | A_DIM);
-      pX += parentLen;
-
-      wattron(win, COLOR_PAIR(selStyle.pair) | A_BOLD);
-      mvwprintw(win, line2Y, pX, "%s", fileStr.c_str());
-      wattroff(win, COLOR_PAIR(selStyle.pair) | A_BOLD);
-    } else {
-      std::string dispP = utf8_safe_truncate(parentStr + fileStr, maxPathW);
-      wattron(win, COLOR_PAIR(7));
-      mvwprintw(win, line2Y, pX, "%s", dispP.c_str());
-      wattroff(win, COLOR_PAIR(7));
-    }
-
-    if (showQuickTipsOnLine2) {
-      wattron(win, COLOR_PAIR(6) | A_DIM);
-      mvwprintw(win, line2Y, mx - 2 - quickTips.length(), "%s", quickTips.c_str());
-      wattroff(win, COLOR_PAIR(6) | A_DIM);
-    }
-  }
-
-  // Content Line 3: Navigation & Shortcut pills
-  if (line3Y > 0 && line3Y < my - 1) {
-    int tipX = 2;
-    wattron(win, COLOR_PAIR(1) | A_BOLD);
-    mvwprintw(win, line3Y, tipX, "󰌌 Actions: ");
-    wattroff(win, COLOR_PAIR(1) | A_BOLD);
-    tipX += 11;
-
-    auto printPill = [&](const std::string& key, const std::string& label) {
-      if (tipX + (int)key.length() + (int)label.length() + 4 < mx - 2) {
-        wattron(win, COLOR_PAIR(18) | A_BOLD);
-        mvwprintw(win, line3Y, tipX, "[%s]", key.c_str());
-        wattroff(win, COLOR_PAIR(18) | A_BOLD);
-        tipX += (int)key.length() + 2;
-
-        wattron(win, COLOR_PAIR(6));
-        mvwprintw(win, line3Y, tipX, " %s  ", label.c_str());
-        wattroff(win, COLOR_PAIR(6));
-        tipX += (int)label.length() + 3;
-      }
-    };
-
-    printPill("Enter/l", "Open");
-    printPill("Space/v", "Select");
-    printPill("h/Back", "Parent");
-    printPill("s", "Sort");
-    printPill("P", "Pin");
-    printPill("V", "Columns Mode");
   }
 }
 
@@ -1753,18 +1642,6 @@ void FileManager::drawGridPane(WINDOW* win, const fs::path& panePath,
     paneGridScrollRow = selectedRow - gl.visibleRows + 1;
   }
 
-  // Scroll indicators on window borders
-  if (paneGridScrollRow > 0) {
-    wattron(win, COLOR_PAIR(18) | A_BOLD);
-    mvwprintw(win, 0, (mx - 7) / 2, " ▲ ▲ ▲ ");
-    wattroff(win, COLOR_PAIR(18) | A_BOLD);
-  }
-  if ((paneGridScrollRow + gl.visibleRows) * gl.numCols < paneFiles.size() && !gl.showInspector) {
-    wattron(win, COLOR_PAIR(18) | A_BOLD);
-    mvwprintw(win, my - 1, (mx - 7) / 2, " ▼ ▼ ▼ ");
-    wattroff(win, COLOR_PAIR(18) | A_BOLD);
-  }
-
   for (int r = 0; r < gl.visibleRows; ++r) {
     size_t fileRow = paneGridScrollRow + r;
     for (int c = 0; c < gl.numCols; ++c) {
@@ -1793,6 +1670,19 @@ void FileManager::drawGridPane(WINDOW* win, const fs::path& panePath,
     wattron(win, COLOR_PAIR(6));
   drawRoundedBox(win);
   wattroff(win, A_BOLD | COLOR_PAIR(18) | COLOR_PAIR(6));
+
+  // Scroll indicators on window borders
+  if (paneGridScrollRow > 0 && mx >= 10) {
+    wattron(win, COLOR_PAIR(18) | A_BOLD);
+    mvwprintw(win, 0, (mx - 3) / 2, " \U000F0143 ");
+    wattroff(win, COLOR_PAIR(18) | A_BOLD);
+  }
+  if ((paneGridScrollRow + gl.visibleRows) * gl.numCols < paneFiles.size() && !gl.showInspector &&
+      mx >= 10) {
+    wattron(win, COLOR_PAIR(18) | A_BOLD);
+    mvwprintw(win, my - 1, (mx - 3) / 2, " \U000F0140 ");
+    wattroff(win, COLOR_PAIR(18) | A_BOLD);
+  }
 
   if (gl.showInspector && gl.inspH >= 2) {
     drawGridInspector(win, paneFiles, safeSelectedIndex, paneMultiSelection, gl, paneGridScrollRow,

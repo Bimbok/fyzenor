@@ -37,13 +37,13 @@ FileManager::GridLayout FileManager::computeGridLayout(int winW, int winH) {
   gl.startX = 1 + (gl.usableW - gl.totalGridW) / 2;
   if (gl.startX < 1) gl.startX = 1;
 
-  int minInspH = (gl.usableH >= 24) ? 4 : (gl.usableH >= 12 ? 2 : 0);
+  int minInspH = (gl.usableH >= 16) ? 3 : (gl.usableH >= 12 ? 2 : 0);
   int availGridH = gl.usableH - minInspH;
   gl.visibleRows = std::max(1, (availGridH + gl.gapY) / (gl.cardH + gl.gapY));
   gl.totalGridH = gl.visibleRows * gl.cardH + (gl.visibleRows - 1) * gl.gapY;
   gl.remainingH = gl.usableH - gl.totalGridH;
   gl.showInspector = (gl.remainingH >= 2);
-  gl.inspH = gl.showInspector ? gl.remainingH : 0;
+  gl.inspH = gl.showInspector ? std::min(3, gl.remainingH) : 0;
   int extraSpace = gl.remainingH - gl.inspH;
   gl.startY = 1 + (extraSpace > 0 ? extraSpace / 2 : 0);
   return gl;

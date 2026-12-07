@@ -148,7 +148,7 @@ static void testCacheAndTrashPathsAndGridLayout() {
   TEST_CHECK(gl.visibleRows >= 1);
   TEST_CHECK(gl.totalGridH <= gl.usableH);
   if (gl.showInspector) {
-    TEST_CHECK(gl.inspH >= 2);
+    TEST_CHECK(gl.inspH >= 2 && gl.inspH <= 3);
     TEST_CHECK(gl.totalGridH + gl.inspH <= gl.usableH);
   }
 

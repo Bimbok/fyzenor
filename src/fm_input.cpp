@@ -316,12 +316,6 @@ void FileManager::run() {
       printw(width < 55 ? " Fz " : " Fyzenor ");
       attroff(COLOR_PAIR(6) | A_BOLD);
 
-      if (viewMode == ViewMode::VIEW_GRID && width >= 44) {
-        attron(COLOR_PAIR(5) | A_BOLD);
-        printw(width < 65 ? " [GRID] " : " [󰕰 GRID] ");
-        attroff(COLOR_PAIR(5) | A_BOLD);
-      }
-
       if (isDiskUsageMode && width >= 44) {
         attron(COLOR_PAIR(3) | A_BOLD);
         printw(width < 65 ? " [DU] " : " [󰈐 DISK USAGE] ");

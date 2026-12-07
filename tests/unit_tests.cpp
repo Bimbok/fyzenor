@@ -192,6 +192,21 @@ static void testCacheAndTrashPathsAndGridLayout() {
   auto tinyDual = FileManager::computeLayoutPlan(30, 20, true, false, false, false, false, false,
                                                  true, splitOff, 0.18, 0.32, 0, 0);
   TEST_CHECK(tinyDual.showCurrent && !tinyDual.showPreview && tinyDual.wCurrent == 30);
+
+  // Responsive Help modal breakpoints
+  auto helpWide = FileManager::computeHelpLayout(160, 42);
+  TEST_CHECK(helpWide.twoCol && helpWide.w >= 110 && helpWide.w <= 118);
+  TEST_CHECK(helpWide.midCol == helpWide.w / 2 && helpWide.footerDividerRow == helpWide.h - 3);
+  TEST_CHECK(helpWide.displayRows >= 20);
+
+  auto helpMedium = FileManager::computeHelpLayout(96, 25);
+  TEST_CHECK(!helpMedium.twoCol && helpMedium.w == 78);
+  TEST_CHECK(helpMedium.footerDividerRow == helpMedium.h - 3);
+  TEST_CHECK(helpMedium.displayRows >= 10 && helpMedium.showArrow);
+
+  auto helpTiny = FileManager::computeHelpLayout(36, 12);
+  TEST_CHECK(!helpTiny.twoCol && helpTiny.w == 34 && helpTiny.h == 10);
+  TEST_CHECK(helpTiny.displayRows >= 1 && helpTiny.keyFieldW < 15);
 }
 
 static void testShellInitScripts() {

@@ -115,6 +115,22 @@ public:
                                       double parentRatio, double currentRatio,
                                       size_t activeTabIdx = 0, size_t leftTabIdx = 0);
 
+  struct HelpLayout {
+    int w = 48;
+    int h = 16;
+    int startX = 0;
+    int startY = 0;
+    bool twoCol = false;
+    int midCol = 0;
+    int firstItemRow = 5;
+    int footerDividerRow = -1;
+    int displayRows = 1;
+    int keyFieldW = 14;
+    bool showArrow = true;
+  };
+
+  static HelpLayout computeHelpLayout(int termW, int termH);
+
   int getGridNumCols() const;
 
 private:

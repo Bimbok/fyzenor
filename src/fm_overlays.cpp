@@ -1203,6 +1203,57 @@ void FileManager::showFileDetails() {
   delwin(detWin);
 }
 
+FileManager::HelpLayout FileManager::computeHelpLayout(int termW, int termH) {
+  HelpLayout hl;
+  int safeW = std::max(1, termW);
+  int safeH = std::max(1, termH);
+
+  int availW = (safeW >= 12) ? (safeW - 4) : safeW;
+  int availH = (safeH >= 10) ? (safeH - 4) : safeH;
+
+  if (availW >= 110) {
+    hl.w = std::min(availW, 118);
+  } else if (availW >= 44) {
+    hl.w = std::min(availW, 78);
+  } else {
+    hl.w = std::max(1, safeW - 2);
+  }
+  if (hl.w > safeW)
+    hl.w = safeW;
+
+  int maxDesiredH = (hl.w >= 110) ? 35 : 34;
+  hl.h = std::min(availH, maxDesiredH);
+  if (hl.h < 14 && safeH >= 10)
+    hl.h = safeH - 2;
+  if (hl.h > safeH)
+    hl.h = safeH;
+
+  hl.startX = std::max(0, (safeW - hl.w) / 2);
+  hl.startY = std::max(0, (safeH - hl.h) / 2);
+
+  hl.twoCol = (hl.w >= 110);
+  hl.midCol = hl.twoCol ? (hl.w / 2) : 0;
+
+  // Row 0: top border, Row 1: title, Row 2: ├┬┤ divider, Row 3: col headers, Row 4: ├┼┤ divider
+  hl.firstItemRow = 5;
+  hl.footerDividerRow = (hl.h >= 11) ? (hl.h - 3) : -1;
+  int contentEndExclusive = (hl.footerDividerRow > 0) ? hl.footerDividerRow : std::max(hl.firstItemRow, hl.h - 2);
+  hl.displayRows = std::max(1, contentEndExclusive - hl.firstItemRow);
+
+  int sampleColW = hl.twoCol ? (hl.midCol - 3) : (hl.w - 4);
+  if (sampleColW >= 48) {
+    hl.keyFieldW = 16;
+    hl.showArrow = true;
+  } else if (sampleColW >= 34) {
+    hl.keyFieldW = 12;
+    hl.showArrow = true;
+  } else {
+    hl.keyFieldW = std::max(5, sampleColW / 3);
+    hl.showArrow = (sampleColW >= 28);
+  }
+  return hl;
+}
+
 void FileManager::drawHelpOverlay() {
   clearDirectRender();
 
@@ -1212,20 +1263,22 @@ void FileManager::drawHelpOverlay() {
   };
 
   std::vector<HelpItem> leftItems = {{"j / k , ↓ / ↑", "Navigate files / items up & down"},
-                                     {"h / l , ← / →", "Parent directory / Open item"},
-                                     {"Enter", "Open file or enter directory"},
-                                     {"g / G", "Jump to top / bottom of list"},
+                                     {"PgUp / PgDn", "Page up / down file list"},
+                                     {"h / l , ← / →", "Parent dir / Open (also Bksp)"},
+                                     {"Enter", "Open file or enter / jump to pin"},
+                                     {"g / G / Home/End", "Jump to top / bottom of list"},
                                      {"Ctrl+O / P", "Directory history back / forward"},
                                      {"H", "Directory history jump list"},
-                                     {"Space / v", "Toggle select (Space: next, v: stay)"},
+                                     {"Space / v", "Select item (Space: next, v: stay)"},
+                                     {"Shift+Tab", "Toggle select & stay on current"},
                                      {"a", "Select all items in directory"},
-                                     {"Esc", "Clear all selected items"},
+                                     {"Esc", "Clear selection & inline preview"},
                                      {"y", "Copy selected (or hovered) items"},
                                      {"x", "Cut selected (or hovered) items"},
                                      {"p", "Paste copied or cut items"},
                                      {"Y", "Paste as symbolic link"},
                                      {"c", "Copy full file path to clipboard"},
-                                     {"d / Delete", "Move item to trash"},
+                                     {"d / Delete", "Trash item (or unpin in Pinned)"},
                                      {"D", "Delete permanently (bypass trash)"},
                                      {"T", "Toggle trash manager mode"},
                                      {"u", "Undo last trash action (restore)"},
@@ -1252,239 +1305,240 @@ void FileManager::drawHelpOverlay() {
                                       {"F3", "Toggle preview pane visibility"},
                                       {"F4", "Toggle parent pane visibility"},
                                       {"F6", "Toggle bookmarks / pinned pane"},
-                                      {"Ctrl+G", "Open lazygit / Grow pane width"},
-                                      {"Ctrl+B / H", "Shrink focused pane width"},
+                                      {"Ctrl+G", "Open lazygit (or grow dual split)"},
+                                      {"Ctrl+B / H", "Shrink focused pane (dual-pane)"},
                                       {"Ctrl+E / Y", "Scroll preview pane down / up"},
-                                      {"Mouse Wheel", "Scroll hovered pane (preview/list)"},
+                                      {"Mouse", "Wheel scrolls, click/dblclick acts"},
                                       {"t", "Create new tab"},
                                       {"W / Ctrl+W", "Close current tab"},
                                       {"[ / ]", "Previous / next tab"},
                                       {"1 - 9, 0", "Jump directly to tab 1 - 10"},
                                       {"F5 / Ctrl+R", "Refresh directory & reload icons"},
+                                      {"C", "Confirm folder (chooser mode)"},
                                       {"?", "Toggle this keybindings help"},
-                                      {"q", "Quit Fyzenor (cd on exit)"},
-                                      {"Q", "Quit without changing shell dir"}};
+                                      {"q / Q", "Quit (q: cd on exit, Q: stay)"}};
 
-  int h = std::min(height - 4, 32);
-  if (h < 20)
-    h = std::max(16, height - 2);
-  if (h > height - 2)
-    h = height - 2;
+  std::vector<HelpItem> allItems = leftItems;
+  allItems.insert(allItems.end(), rightItems.begin(), rightItems.end());
+  const size_t totalShortcuts = leftItems.size() + rightItems.size();
 
-  int w = std::min(width - 4, 116);
-  if (w < 80)
-    w = std::max(48, width - 2);
-  if (w > width - 2)
-    w = width - 2;
-
-  int startY = (height - h) / 2;
-  int startX = (width - w) / 2;
-  if (startY < 0)
-    startY = 0;
-  if (startX < 0)
-    startX = 0;
-
-  WINDOW* helpWin = newwin(h, w, startY, startX);
+  HelpLayout hl = computeHelpLayout(width, height);
+  WINDOW* helpWin = newwin(hl.h, hl.w, hl.startY, hl.startX);
   if (!helpWin)
     return;
 
   keypad(helpWin, TRUE);
   wtimeout(helpWin, -1);
 
-  bool twoCol = (w >= 80);
-  int midCol = w / 2;
-
-  std::vector<HelpItem> allItems;
-  if (!twoCol) {
-    allItems = leftItems;
-    allItems.insert(allItems.end(), rightItems.begin(), rightItems.end());
-  }
-  size_t totalItems = twoCol ? std::max(leftItems.size(), rightItems.size()) : allItems.size();
-
-  int displayRows = (h >= 32) ? ((h - 3) - 4) : ((h - 2) - 4);
-  if (displayRows < 1)
-    displayRows = 1;
-  int maxScroll = (totalItems > (size_t)displayRows) ? (int)(totalItems - displayRows) : 0;
   int scrollOffset = 0;
 
+  auto drawHLineWithJunction = [&](int row, const char* leftEdge, int junctionCol,
+                                   const char* junctionGlyph, const char* rightEdge) {
+    if (row <= 0 || row >= hl.h - 1)
+      return;
+    mvwaddstr(helpWin, row, 0, leftEdge);
+    for (int c = 1; c < hl.w - 1; ++c) {
+      mvwaddstr(helpWin, row, c, (junctionCol > 0 && c == junctionCol) ? junctionGlyph : "─");
+    }
+    mvwaddstr(helpWin, row, hl.w - 1, rightEdge);
+  };
+
   auto printKeyLine = [&](int row, int colX, int colW, const HelpItem& item) {
-    if (row < 4 || row >= h - 2)
+    if (row < hl.firstItemRow || row >= hl.h - 1)
+      return;
+    if (hl.footerDividerRow > 0 && row >= hl.footerDividerRow)
+      return;
+    if (colW < 6)
       return;
 
-    int keyFieldW = 14;
-    if (colW < 42)
-      keyFieldW = 11;
-
-    size_t keyLen = utf8_length(item.key);
+    int keyW = std::min(hl.keyFieldW, std::max(4, colW / 2));
     std::string keyStr = item.key;
-    if (keyLen < (size_t)keyFieldW) {
-      keyStr.append(keyFieldW - keyLen, ' ');
-    } else if (keyLen > (size_t)keyFieldW) {
-      keyStr = utf8_safe_truncate(keyStr, keyFieldW);
+    int keyDispLen = (int)utf8_length(keyStr);
+    if (keyDispLen > keyW) {
+      keyStr = utf8_safe_truncate(keyStr, keyW);
+      keyDispLen = (int)utf8_length(keyStr);
     }
 
     wattron(helpWin, COLOR_PAIR(18) | A_BOLD);
     mvwprintw(helpWin, row, colX, "%s", keyStr.c_str());
+    for (int pad = keyDispLen; pad < keyW; ++pad) {
+      waddch(helpWin, ' ');
+    }
     wattroff(helpWin, COLOR_PAIR(18) | A_BOLD);
 
+    const char* sep = hl.showArrow ? " → " : " ";
+    int sepW = hl.showArrow ? 3 : 1;
     wattron(helpWin, A_DIM);
-    mvwaddstr(helpWin, row, colX + keyFieldW, " → ");
+    mvwaddstr(helpWin, row, colX + keyW, sep);
     wattroff(helpWin, A_DIM);
 
-    int descStartX = colX + keyFieldW + 3;
-    int maxDescW = colW - (keyFieldW + 3);
+    int descStartX = colX + keyW + sepW;
+    int maxDescW = colW - (keyW + sepW);
     if (maxDescW > 0) {
       std::string descStr = item.desc;
-      if ((int)utf8_length(descStr) > maxDescW) {
+      int descDispLen = (int)utf8_length(descStr);
+      if (descDispLen > maxDescW) {
         descStr = utf8_safe_truncate(descStr, maxDescW);
+        descDispLen = (int)utf8_length(descStr);
       }
       wattron(helpWin, COLOR_PAIR(2));
-      mvwprintw(helpWin, row, descStartX, "%-*s", maxDescW, descStr.c_str());
+      mvwprintw(helpWin, row, descStartX, "%s", descStr.c_str());
+      for (int pad = descDispLen; pad < maxDescW; ++pad) {
+        waddch(helpWin, ' ');
+      }
       wattroff(helpWin, COLOR_PAIR(2));
     }
   };
 
   while (true) {
+    size_t totalItems =
+        hl.twoCol ? std::max(leftItems.size(), rightItems.size()) : allItems.size();
+    int maxScroll = (totalItems > (size_t)hl.displayRows) ? (int)(totalItems - hl.displayRows) : 0;
+    if (scrollOffset > maxScroll)
+      scrollOffset = maxScroll;
+    if (scrollOffset < 0)
+      scrollOffset = 0;
+
     werase(helpWin);
 
-    // Outer border
+    // Outer border (unbroken rounded frame)
     wattron(helpWin, COLOR_PAIR(6) | A_BOLD);
     drawRoundedBox(helpWin);
     wattroff(helpWin, COLOR_PAIR(6) | A_BOLD);
 
-    // Title & Badge
-    wattron(helpWin, COLOR_PAIR(1) | A_BOLD);
+    // Row 1: Title & dynamic shortcut count badge
     std::string title = "󰘳 Fyzenor Keybindings";
-    if ((int)utf8_length(title) > w - 4) {
-      title = utf8_safe_truncate(title, w - 4);
+    std::string badge = "[ " + std::to_string(totalShortcuts) + " Shortcuts ]";
+    int maxTitleW = std::max(4, hl.w - 4);
+    bool showBadge = (hl.w >= (int)utf8_length(title) + (int)badge.length() + 8);
+    if (showBadge) {
+      maxTitleW = hl.w - (int)badge.length() - 6;
     }
+    if ((int)utf8_length(title) > maxTitleW) {
+      title = utf8_safe_truncate(title, maxTitleW);
+    }
+    wattron(helpWin, COLOR_PAIR(1) | A_BOLD);
     mvwprintw(helpWin, 1, 2, "%s", title.c_str());
     wattroff(helpWin, COLOR_PAIR(1) | A_BOLD);
 
-    std::string badge = "[ 50 Shortcuts ]";
-    if (w > (int)utf8_length(title) + (int)badge.length() + 8) {
+    if (showBadge) {
       wattron(helpWin, COLOR_PAIR(24) | A_BOLD);
-      mvwprintw(helpWin, 1, w - 2 - (int)badge.length(), "%s", badge.c_str());
+      mvwprintw(helpWin, 1, hl.w - 2 - (int)badge.length(), "%s", badge.c_str());
       wattroff(helpWin, COLOR_PAIR(24) | A_BOLD);
     }
 
-    if (twoCol) {
-      // Column Headers
-      wattron(helpWin, COLOR_PAIR(18) | A_BOLD);
-      std::string leftHeader = "Navigation & File Operations";
-      if ((int)utf8_length(leftHeader) > midCol - 5) {
-        leftHeader = utf8_safe_truncate(leftHeader, midCol - 5);
-      }
-      mvwprintw(helpWin, 2, 3, "%s", leftHeader.c_str());
-
-      std::string rightHeader = "Views, Panes, Tabs & System";
-      int rightSpace = (w - 2) - (midCol + 2);
-      if ((int)utf8_length(rightHeader) > rightSpace) {
-        rightHeader = utf8_safe_truncate(rightHeader, rightSpace);
-      }
-      mvwprintw(helpWin, 2, midCol + 2, "%s", rightHeader.c_str());
-      wattroff(helpWin, COLOR_PAIR(18) | A_BOLD);
-
-      // Header Divider (row 3) and Column Separators
+    if (hl.twoCol) {
+      // Seamless header box: ├─────┬─────┤ on Row 2, column titles + │ on Row 3, ├─────┼─────┤ on Row 4
       wattron(helpWin, COLOR_PAIR(6) | A_BOLD);
-      mvwaddstr(helpWin, 0, midCol, "┬");
-      mvwaddstr(helpWin, 2, midCol, "│");
-
-      mvwaddstr(helpWin, 3, 0, "├");
-      for (int c = 1; c < w - 1; ++c) {
-        if (c == midCol) {
-          mvwaddstr(helpWin, 3, c, "┼");
-        } else {
-          mvwaddstr(helpWin, 3, c, "─");
-        }
+      drawHLineWithJunction(2, "├", hl.midCol, "┬", "┤");
+      mvwaddstr(helpWin, 3, hl.midCol, "│");
+      drawHLineWithJunction(4, "├", hl.midCol, "┼", "┤");
+      int maxContentRow =
+          (hl.footerDividerRow > 0) ? (hl.footerDividerRow - 1) : std::max(4, hl.h - 3);
+      for (int r = hl.firstItemRow; r <= maxContentRow; ++r) {
+        mvwaddstr(helpWin, r, hl.midCol, "│");
       }
-      mvwaddstr(helpWin, 3, w - 1, "┤");
-
-      int maxContentRow = (h >= 32) ? (h - 4) : (h - 3);
-      for (int r = 4; r <= maxContentRow; ++r) {
-        mvwaddstr(helpWin, r, midCol, "│");
-      }
-
-      if (h >= 32) {
-        mvwaddstr(helpWin, h - 3, 0, "├");
-        for (int c = 1; c < w - 1; ++c) {
-          if (c == midCol) {
-            mvwaddstr(helpWin, h - 3, c, "┴");
-          } else {
-            mvwaddstr(helpWin, h - 3, c, "─");
-          }
-        }
-        mvwaddstr(helpWin, h - 3, w - 1, "┤");
+      if (hl.footerDividerRow > 0) {
+        drawHLineWithJunction(hl.footerDividerRow, "├", hl.midCol, "┴", "┤");
       }
       wattroff(helpWin, COLOR_PAIR(6) | A_BOLD);
 
-      // Render Two Columns
-      int leftColW = midCol - 3;
-      int rightColW = (w - 1) - (midCol + 2);
+      // Column headers
+      wattron(helpWin, COLOR_PAIR(18) | A_BOLD);
+      std::string leftHeader = "Navigation & File Operations";
+      int leftHdrW = std::max(1, hl.midCol - 3);
+      if ((int)utf8_length(leftHeader) > leftHdrW) {
+        leftHeader = utf8_safe_truncate(leftHeader, leftHdrW);
+      }
+      mvwprintw(helpWin, 3, 2, "%s", leftHeader.c_str());
 
-      for (int i = 0; i < displayRows; ++i) {
-        size_t idx = scrollOffset + i;
-        int row = 4 + i;
+      std::string rightHeader = "Views, Panes, Tabs & System";
+      int rightHdrW = std::max(1, (hl.w - 2) - (hl.midCol + 2));
+      if ((int)utf8_length(rightHeader) > rightHdrW) {
+        rightHeader = utf8_safe_truncate(rightHeader, rightHdrW);
+      }
+      mvwprintw(helpWin, 3, hl.midCol + 2, "%s", rightHeader.c_str());
+      wattroff(helpWin, COLOR_PAIR(18) | A_BOLD);
+
+      int leftColW = std::max(1, hl.midCol - 3);
+      int rightColW = std::max(1, (hl.w - 2) - (hl.midCol + 2));
+
+      for (int i = 0; i < hl.displayRows; ++i) {
+        size_t idx = (size_t)scrollOffset + i;
+        int row = hl.firstItemRow + i;
         if (idx < leftItems.size()) {
           printKeyLine(row, 2, leftColW, leftItems[idx]);
         }
         if (idx < rightItems.size()) {
-          printKeyLine(row, midCol + 2, rightColW, rightItems[idx]);
+          printKeyLine(row, hl.midCol + 2, rightColW, rightItems[idx]);
         }
       }
     } else {
-      // Single column layout
-      wattron(helpWin, COLOR_PAIR(18) | A_BOLD);
-      mvwprintw(helpWin, 2, 3, "Commands & Shortcuts");
-      wattroff(helpWin, COLOR_PAIR(18) | A_BOLD);
-
+      // Single-column responsive layout for compact & narrow terminals
       wattron(helpWin, COLOR_PAIR(6) | A_BOLD);
-      mvwaddstr(helpWin, 3, 0, "├");
-      for (int c = 1; c < w - 1; ++c) {
-        mvwaddstr(helpWin, 3, c, "─");
-      }
-      mvwaddstr(helpWin, 3, w - 1, "┤");
-
-      if (h >= 32) {
-        mvwaddstr(helpWin, h - 3, 0, "├");
-        for (int c = 1; c < w - 1; ++c) {
-          mvwaddstr(helpWin, h - 3, c, "─");
-        }
-        mvwaddstr(helpWin, h - 3, w - 1, "┤");
+      drawHLineWithJunction(2, "├", 0, "", "┤");
+      drawHLineWithJunction(4, "├", 0, "", "┤");
+      if (hl.footerDividerRow > 0) {
+        drawHLineWithJunction(hl.footerDividerRow, "├", 0, "", "┤");
       }
       wattroff(helpWin, COLOR_PAIR(6) | A_BOLD);
 
-      for (int i = 0; i < displayRows; ++i) {
-        size_t idx = scrollOffset + i;
-        int row = 4 + i;
+      std::string hdr = (hl.w >= 40) ? "All Commands & Shortcuts" : "Shortcuts";
+      int maxHdrW = std::max(1, hl.w - 4);
+      if ((int)utf8_length(hdr) > maxHdrW)
+        hdr = utf8_safe_truncate(hdr, maxHdrW);
+      wattron(helpWin, COLOR_PAIR(18) | A_BOLD);
+      mvwprintw(helpWin, 3, 2, "%s", hdr.c_str());
+      wattroff(helpWin, COLOR_PAIR(18) | A_BOLD);
+
+      int colW = std::max(1, hl.w - 4);
+      for (int i = 0; i < hl.displayRows; ++i) {
+        size_t idx = (size_t)scrollOffset + i;
+        int row = hl.firstItemRow + i;
         if (idx < allItems.size()) {
-          printKeyLine(row, 2, w - 4, allItems[idx]);
+          printKeyLine(row, 2, colW, allItems[idx]);
         }
       }
     }
 
-    // Footer
-    std::string closeHint = "[q / Esc / ? / Enter] Close";
-    if (maxScroll > 0) {
-      std::string scrollInfo =
-          "[↑/↓/j/k] Scroll (" + std::to_string(scrollOffset + 1) + "-" +
-          std::to_string(std::min(totalItems, (size_t)(scrollOffset + displayRows))) + " of " +
-          std::to_string(totalItems) + ")";
-      wattron(helpWin, COLOR_PAIR(24) | A_BOLD);
-      mvwprintw(helpWin, h - 2, 2, "%s", scrollInfo.c_str());
-      wattroff(helpWin, COLOR_PAIR(24) | A_BOLD);
+    // Responsive Footer (row h - 2)
+    int footerY = hl.h - 2;
+    if (footerY > 1) {
+      std::string closeHint = (hl.w >= 64) ? "[q / Esc / ?] Close" : "[q/Esc/?] Close";
+      if (maxScroll > 0) {
+        std::string rangeStr =
+            std::to_string(scrollOffset + 1) + "-" +
+            std::to_string(std::min(totalItems, (size_t)(scrollOffset + hl.displayRows))) + " of " +
+            std::to_string(totalItems);
+        std::string scrollInfo =
+            (hl.w >= 68) ? ("[\u2191/\u2193/j/k] Scroll (" + rangeStr + ")")
+                         : ("j/k " + rangeStr);
+        int maxScrollW = std::max(1, hl.w - 4);
+        if ((int)utf8_length(scrollInfo) > maxScrollW)
+          scrollInfo = utf8_safe_truncate(scrollInfo, maxScrollW);
 
-      wattron(helpWin, A_DIM);
-      if (w > (int)scrollInfo.length() + (int)closeHint.length() + 6) {
-        mvwprintw(helpWin, h - 2, w - 2 - (int)closeHint.length(), "%s", closeHint.c_str());
+        wattron(helpWin, COLOR_PAIR(24) | A_BOLD);
+        mvwprintw(helpWin, footerY, 2, "%s", scrollInfo.c_str());
+        wattroff(helpWin, COLOR_PAIR(24) | A_BOLD);
+
+        int scrollLen = (int)utf8_length(scrollInfo);
+        int closeLen = (int)utf8_length(closeHint);
+        if (hl.w >= scrollLen + closeLen + 6) {
+          wattron(helpWin, A_DIM);
+          mvwprintw(helpWin, footerY, hl.w - 2 - closeLen, "%s", closeHint.c_str());
+          wattroff(helpWin, A_DIM);
+        }
+      } else {
+        int closeLen = (int)utf8_length(closeHint);
+        if (closeLen > hl.w - 4)
+          closeHint = utf8_safe_truncate(closeHint, std::max(1, hl.w - 4));
+        wattron(helpWin, A_DIM);
+        mvwprintw(helpWin, footerY, 2, "%s", closeHint.c_str());
+        wattroff(helpWin, A_DIM);
       }
-      wattroff(helpWin, A_DIM);
-    } else {
-      wattron(helpWin, A_DIM);
-      mvwprintw(helpWin, h - 2, 2, "%s", closeHint.c_str());
-      wattroff(helpWin, A_DIM);
     }
 
+    touchwin(helpWin);
     wrefresh(helpWin);
 
     int ch = wgetch(helpWin);
@@ -1525,7 +1579,29 @@ void FileManager::drawHelpOverlay() {
 #endif
       }
     } else if (ch == KEY_RESIZE) {
-      break;
+      delwin(helpWin);
+      resize_term(0, 0);
+      getmaxyx(stdscr, height, width);
+      clearDirectRender();
+      updateLayout();
+      werase(stdscr);
+      drawTabs();
+      drawPinned();
+      drawParent();
+      drawCurrent();
+      drawPreview();
+      wnoutrefresh(stdscr);
+      doupdate();
+
+      hl = computeHelpLayout(width, height);
+      helpWin = newwin(hl.h, hl.w, hl.startY, hl.startX);
+      if (!helpWin) {
+        timeout(50);
+        return;
+      }
+      keypad(helpWin, TRUE);
+      wtimeout(helpWin, -1);
+      continue;
     } else {
       break;
     }

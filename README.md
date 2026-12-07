@@ -6,7 +6,7 @@
 
 **A fast, modular C++17 terminal file manager featuring synchronized Kitty Graphics previews, 2D media grid inspection, embedded Lua scripting, and native Neovim integration.**
 
-[![Version](https://img.shields.io/badge/Version-4.4.0-blue?style=for-the-badge)](https://github.com/Bimbok/fyzenor/releases)
+[![Version](https://img.shields.io/badge/Version-4.4.1-blue?style=for-the-badge)](https://github.com/Bimbok/fyzenor/releases)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?style=for-the-badge&logo=cplusplus)](https://isocpp.org/)
 [![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
 [![Documentation](https://img.shields.io/badge/Docs-fyzenor.vercel.app-0ea5e9?style=for-the-badge)](https://fyzenor.vercel.app/)

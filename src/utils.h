@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <filesystem>
 #include <chrono>
+#include <csignal>
 
 namespace fs = std::filesystem;
 
@@ -104,5 +105,8 @@ std::string getAspectRatioLabel(int w, int h);
 std::string getFileTypeDescription(const std::string& ext, bool isDir, bool isSymlink, mode_t mode = 0, uintmax_t dirItemCount = 0);
 std::string getShellInitScript(const std::string& shellName);
 std::string getPreferredEditor();
+
+extern volatile sig_atomic_t g_terminationSignal;
+void installSignalHandlers();
 
 #endif // UTILS_H

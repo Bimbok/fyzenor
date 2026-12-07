@@ -265,6 +265,9 @@ void FileManager::processSizeQueue() {
     if (job.path.string().find("/gvfs/") != std::string::npos) {
       {
         std::lock_guard<std::mutex> lock(cacheMutex);
+        if (dirSizeCache.size() >= 4096) {
+          dirSizeCache.clear();
+        }
         dirSizeCache[job.path.string()] = 0;
       }
       continue;
@@ -317,28 +320,73 @@ void FileManager::processSizeQueue() {
       // Update the cache with successfully calculated size
       {
         std::lock_guard<std::mutex> lock(cacheMutex);
+        if (dirSizeCache.size() >= 4096) {
+          dirSizeCache.clear();
+        }
         dirSizeCache[job.path.string()] = size;
       }
     }
   }
 }
 
+void FileManager::touchSessionImageCacheLocked(const std::string& path) {
+  auto kit = std::find(sessionImageCacheKeys.begin(), sessionImageCacheKeys.end(), path);
+  if (kit != sessionImageCacheKeys.end()) {
+    sessionImageCacheKeys.erase(kit);
+  }
+  sessionImageCacheKeys.push_back(path);
+}
+
+void FileManager::insertSessionImageCacheLocked(const std::string& path, const std::string& b64,
+                                                int w, int h) {
+  auto kit = std::find(sessionImageCacheKeys.begin(), sessionImageCacheKeys.end(), path);
+  if (kit != sessionImageCacheKeys.end()) {
+    sessionImageCacheKeys.erase(kit);
+  }
+  while (sessionImageCache.size() >= 100 && !sessionImageCacheKeys.empty()) {
+    std::string lruKey = sessionImageCacheKeys.front();
+    sessionImageCacheKeys.erase(sessionImageCacheKeys.begin());
+    sessionImageCache.erase(lruKey);
+  }
+  sessionImageCache[path] = {b64, w, h};
+  sessionImageCacheKeys.push_back(path);
+}
+
+bool FileManager::readPreviewCommandOutput(const std::string& cmd, long long reqId,
+                                           std::vector<std::string>& lines, int maxLines) {
+  FILE* pipe = popen(cmd.c_str(), "r");
+  if (!pipe)
+    return false;
+
+  char buf[4096];
+  bool hasData = false;
+  while (fgets(buf, sizeof(buf), pipe) != nullptr) {
+    if (reqId != requestID.load() || stopWorker)
+      break;
+    std::string ln(buf);
+    if (!ln.empty() && ln.back() == '\n')
+      ln.pop_back();
+    lines.push_back(ln);
+    hasData = true;
+    if (maxLines > 0 && static_cast<int>(lines.size()) >= maxLines)
+      break;
+  }
+  pclose(pipe);
+  return hasData;
+}
+
 void FileManager::startAsyncPreview(const std::string& path, PreviewType type, int previewHeight,
                        int previewWidth) {
-  requestID++;
-  requestedPath = path;
+  long long reqId = ++requestID;
   imageReady = false;
 
+  std::lock_guard<std::mutex> lock(previewMutex);
+  requestedPath = path;
+
   if (type == PreviewType::IMAGE) {
-    std::lock_guard<std::mutex> lock(previewMutex);
     auto it = sessionImageCache.find(path);
     if (it != sessionImageCache.end()) {
-      auto kit = std::find(sessionImageCacheKeys.begin(), sessionImageCacheKeys.end(), path);
-      if (kit != sessionImageCacheKeys.end()) {
-        sessionImageCacheKeys.erase(kit);
-      }
-      sessionImageCacheKeys.push_back(path);
-
+      touchSessionImageCacheLocked(path);
       cachedBase64 = it->second.b64;
       cachedImgW = it->second.w;
       cachedImgH = it->second.h;
@@ -348,11 +396,8 @@ void FileManager::startAsyncPreview(const std::string& path, PreviewType type, i
     }
   }
 
-  {
-    std::lock_guard<std::mutex> lock(previewMutex);
-    nextPreviewJob = std::make_unique<PreviewJob>(
-        PreviewJob{path, type, previewHeight, previewWidth, requestID});
-  }
+  nextPreviewJob = std::make_unique<PreviewJob>(
+      PreviewJob{path, type, previewHeight, previewWidth, reqId});
   previewCv.notify_one();
 }
 
@@ -443,14 +488,8 @@ void FileManager::processPreviewWorker() {
 
       if (!fs::exists(cachePath)) {
         std::lock_guard<std::mutex> lock(previewMutex);
-        if (job->reqId == requestID) {
-          auto kit =
-              std::find(sessionImageCacheKeys.begin(), sessionImageCacheKeys.end(), job->path);
-          if (kit != sessionImageCacheKeys.end()) {
-            sessionImageCacheKeys.erase(kit);
-          }
-          sessionImageCache[job->path] = {"", 0, 0};
-          sessionImageCacheKeys.push_back(job->path);
+        if (job->reqId == requestID.load()) {
+          insertSessionImageCacheLocked(job->path, "", 0, 0);
           cachedPath = job->path;
           cachedBase64 = "";
           imageReady = true;
@@ -482,24 +521,11 @@ void FileManager::processPreviewWorker() {
 
       {
         std::lock_guard<std::mutex> lock(previewMutex);
-        if (job->reqId == requestID) {
+        if (job->reqId == requestID.load()) {
           cachedImgW = finalW;
           cachedImgH = finalH;
           cachedBase64 = b64;
-          auto kit =
-              std::find(sessionImageCacheKeys.begin(), sessionImageCacheKeys.end(), job->path);
-          if (kit != sessionImageCacheKeys.end()) {
-            sessionImageCacheKeys.erase(kit);
-          }
-          if (sessionImageCache.size() >= 100) {
-            if (!sessionImageCacheKeys.empty()) {
-              std::string lruKey = sessionImageCacheKeys.front();
-              sessionImageCacheKeys.erase(sessionImageCacheKeys.begin());
-              sessionImageCache.erase(lruKey);
-            }
-          }
-          sessionImageCache[job->path] = {b64, cachedImgW, cachedImgH};
-          sessionImageCacheKeys.push_back(job->path);
+          insertSessionImageCacheLocked(job->path, b64, cachedImgW, cachedImgH);
           cachedPath = job->path;
           imageReady = true;
         }
@@ -534,54 +560,37 @@ void FileManager::processPreviewWorker() {
                       ext == ".m4a" || ext == ".aac" || ext == ".opus" || ext == ".wma");
 
       if (isArchive) {
+        std::string escapedPath = escapeShellArg(job->path);
         std::string archiveCmd;
         if (ext == ".zip") {
-          archiveCmd = "unzip -l \"" + job->path + "\" 2>/dev/null | head -n 300";
+          archiveCmd = "unzip -l " + escapedPath + " 2>/dev/null | head -n 300";
         } else if (ext == ".7z") {
-          archiveCmd = "7z l \"" + job->path + "\" 2>/dev/null | head -n 300";
+          archiveCmd = "7z l " + escapedPath + " 2>/dev/null | head -n 300";
         } else if (ext == ".rar") {
-          archiveCmd = "unrar l \"" + job->path + "\" 2>/dev/null | head -n 300";
+          archiveCmd = "unrar l " + escapedPath + " 2>/dev/null | head -n 300";
         } else if (ext == ".tar") {
-          archiveCmd = "tar -tf \"" + job->path + "\" 2>/dev/null | head -n 300";
+          archiveCmd = "tar -tf " + escapedPath + " 2>/dev/null | head -n 300";
         } else if (ext == ".gz" || ext == ".tgz") {
-          archiveCmd = "tar -ztf \"" + job->path + "\" 2>/dev/null | head -n 300";
+          archiveCmd = "tar -ztf " + escapedPath + " 2>/dev/null | head -n 300";
         } else if (ext == ".bz2") {
-          archiveCmd = "tar -jtf \"" + job->path + "\" 2>/dev/null | head -n 300";
+          archiveCmd = "tar -jtf " + escapedPath + " 2>/dev/null | head -n 300";
         } else if (ext == ".xz") {
-          archiveCmd = "tar -Jtf \"" + job->path + "\" 2>/dev/null | head -n 300";
+          archiveCmd = "tar -Jtf " + escapedPath + " 2>/dev/null | head -n 300";
         }
 
         lines.push_back("\033[1;36mArchive Contents:\033[0m");
         lines.push_back("--------------------------------");
-        if (!archiveCmd.empty()) {
-          FILE* pipe = popen(archiveCmd.c_str(), "r");
-          if (pipe) {
-            char buf[4096];
-            bool hasData = false;
-            while (fgets(buf, sizeof(buf), pipe) != nullptr) {
-              if (job->reqId != requestID || stopWorker)
-                break;
-              std::string ln(buf);
-              if (!ln.empty() && ln.back() == '\n')
-                ln.pop_back();
-              lines.push_back(ln);
-              hasData = true;
-            }
-            pclose(pipe);
-            if (!hasData) {
-              lines.push_back("(No list tool available or empty archive)");
-            }
-          } else {
-            lines.push_back("(Failed to run preview command)");
-          }
+        if (!archiveCmd.empty() && !readPreviewCommandOutput(archiveCmd, job->reqId, lines, 305)) {
+          lines.push_back("(No list tool available or empty archive)");
         }
       } else if (isAudio) {
+        std::string escapedPath = escapeShellArg(job->path);
         std::string mediaCmd;
         if (isCommandAvailable("mediainfo")) {
-          mediaCmd = "mediainfo \"" + job->path + "\" 2>/dev/null | head -n 40";
+          mediaCmd = "mediainfo " + escapedPath + " 2>/dev/null | head -n 40";
         } else if (isCommandAvailable("ffprobe")) {
-          mediaCmd = "ffprobe -v error -show_format -show_streams \"" + job->path +
-                     "\" 2>/dev/null | grep -E "
+          mediaCmd = "ffprobe -v error -show_format -show_streams " + escapedPath +
+                     " 2>/dev/null | grep -E "
                      "\"codec_name|duration|bit_rate|width|height|sample_rate|channels|title|"
                      "artist\" | head -n 40";
         }
@@ -589,25 +598,8 @@ void FileManager::processPreviewWorker() {
         lines.push_back("\033[1;35mMedia Info Metadata:\033[0m");
         lines.push_back("--------------------------------");
         if (!mediaCmd.empty()) {
-          FILE* pipe = popen(mediaCmd.c_str(), "r");
-          if (pipe) {
-            char buf[4096];
-            bool hasData = false;
-            while (fgets(buf, sizeof(buf), pipe) != nullptr) {
-              if (job->reqId != requestID || stopWorker)
-                break;
-              std::string ln(buf);
-              if (!ln.empty() && ln.back() == '\n')
-                ln.pop_back();
-              lines.push_back(ln);
-              hasData = true;
-            }
-            pclose(pipe);
-            if (!hasData) {
-              lines.push_back("(Failed to read stream metadata)");
-            }
-          } else {
-            lines.push_back("(Failed to run media probe)");
+          if (!readPreviewCommandOutput(mediaCmd, job->reqId, lines, 45)) {
+            lines.push_back("(Failed to read stream metadata)");
           }
         } else {
           lines.push_back("(Install 'mediainfo' or 'ffmpeg' for full metadata previews)");
@@ -615,28 +607,11 @@ void FileManager::processPreviewWorker() {
       } else if (ext == ".pdf") {
         if (isCommandAvailable("pdftotext")) {
           std::string pdfCmd =
-              "pdftotext -layout -l 3 \"" + job->path + "\" - 2>/dev/null | head -n 40";
+              "pdftotext -layout -l 3 " + escapeShellArg(job->path) + " - 2>/dev/null | head -n 40";
           lines.push_back("\033[1;32mPDF Document Preview (First 3 Pages):\033[0m");
           lines.push_back("--------------------------------");
-          FILE* pipe = popen(pdfCmd.c_str(), "r");
-          if (pipe) {
-            char buf[4096];
-            bool hasData = false;
-            while (fgets(buf, sizeof(buf), pipe) != nullptr) {
-              if (job->reqId != requestID || stopWorker)
-                break;
-              std::string ln(buf);
-              if (!ln.empty() && ln.back() == '\n')
-                ln.pop_back();
-              lines.push_back(ln);
-              hasData = true;
-            }
-            pclose(pipe);
-            if (!hasData) {
-              lines.push_back("(Empty or encrypted PDF document)");
-            }
-          } else {
-            lines.push_back("(Failed to read PDF document)");
+          if (!readPreviewCommandOutput(pdfCmd, job->reqId, lines, 45)) {
+            lines.push_back("(Empty or encrypted PDF document)");
           }
         } else {
           lines.push_back(" \033[1;31m[PDF File - No Preview]\033[0m ");
@@ -645,7 +620,7 @@ void FileManager::processPreviewWorker() {
       } else if (is_binary_file(job->path)) {
         lines.push_back("\033[1;31m[Binary File]\033[0m");
       } else {
-        if (job->reqId != requestID)
+        if (job->reqId != requestID.load())
           continue;
 
         bool gotOutput = false;
@@ -654,28 +629,15 @@ void FileManager::processPreviewWorker() {
         if (isCommandAvailable("bat")) {
           cmd = "bat --color=always --style=plain --paging=never "
                 "--wrap=character --line-range=:" +
-                std::to_string(maxPreviewLines) + " \"" + job->path + "\" 2>/dev/null";
+                std::to_string(maxPreviewLines) + " " + escapeShellArg(job->path) + " 2>/dev/null";
         } else if (isCommandAvailable("batcat")) {
           cmd = "batcat --color=always --style=plain --paging=never "
                 "--wrap=character --line-range=:" +
-                std::to_string(maxPreviewLines) + " \"" + job->path + "\" 2>/dev/null";
+                std::to_string(maxPreviewLines) + " " + escapeShellArg(job->path) + " 2>/dev/null";
         }
 
         if (!cmd.empty()) {
-          FILE* pipe = popen(cmd.c_str(), "r");
-          if (pipe) {
-            char buffer[4096];
-            while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
-              if (job->reqId != requestID || stopWorker)
-                break;
-              std::string line(buffer);
-              if (!line.empty() && line.back() == '\n')
-                line.pop_back();
-              lines.push_back(line);
-              gotOutput = true;
-            }
-            pclose(pipe);
-          }
+          gotOutput = readPreviewCommandOutput(cmd, job->reqId, lines, maxPreviewLines);
         }
 
         if (job->reqId != requestID)
@@ -837,7 +799,12 @@ void FileManager::processGridThumbnailWorker() {
       std::string scaleLo = "scale=14:8:force_original_aspect_ratio=decrease,pad=14:8:(ow-iw)/2:(oh-ih)/2:black,setsar=1";
       std::string filterComplex = "[0:v]" + scaleHi + "[hi];[0:v]" + scaleLo + "[lo]";
 
-      std::string targetPng = noDiskCache ? ("/tmp/fyzenor_grid_tmp_" + std::to_string(getpid()) + ".png") : diskCachePng;
+      std::string targetPng =
+          noDiskCache
+              ? (fs::temp_directory_path() /
+                 ("fyzenor_grid_tmp_" + std::to_string(getpid()) + ".png"))
+                    .string()
+              : diskCachePng;
       std::string cmd;
       if (isVid) {
         cmd = "ffmpeg -y -v error -ss 00:00:00 -i " + escapeShellArg(filePath) +
@@ -948,6 +915,8 @@ void FileManager::startAsyncSearch(const std::string& cmd, const std::string& st
       return;
     }
 
+    constexpr size_t MAX_SEARCH_RESULTS = 5000;
+    bool truncated = false;
     std::vector<FileEntry> results;
     char buffer[4096];
     auto lastUpdate = std::chrono::steady_clock::now();
@@ -963,13 +932,17 @@ void FileManager::startAsyncSearch(const std::string& cmd, const std::string& st
           fs::path p(pathStr);
           if ((!filterFn || filterFn(p)) && fs::exists(p)) {
             results.emplace_back(p);
+            if (results.size() >= MAX_SEARCH_RESULTS) {
+              truncated = true;
+              break;
+            }
           }
         } catch (...) {
         }
       }
 
       auto now = std::chrono::steady_clock::now();
-      if (std::chrono::duration_cast<std::chrono::milliseconds>(now - lastUpdate).count() > 50 &&
+      if (std::chrono::duration_cast<std::chrono::milliseconds>(now - lastUpdate).count() > 100 &&
           !results.empty()) {
         if (reqId == searchRequestID.load()) {
           std::lock_guard<std::mutex> lock(searchResultMutex);
@@ -991,7 +964,7 @@ void FileManager::startAsyncSearch(const std::string& cmd, const std::string& st
       }
     }
     if (childPid > 0) {
-      if (reqId != searchRequestID.load()) {
+      if (truncated || reqId != searchRequestID.load()) {
         kill(-childPid, SIGTERM);
       }
       waitpid(childPid, nullptr, 0);
@@ -999,11 +972,16 @@ void FileManager::startAsyncSearch(const std::string& cmd, const std::string& st
 
     if (reqId == searchRequestID.load()) {
       std::lock_guard<std::mutex> lock(searchResultMutex);
-      pendingSearchResults = results;
-      pendingSearchStatus =
-          results.empty()
-              ? emptyMessage
-              : (statusPrefix + "Found " + std::to_string(results.size()) + " matches");
+      pendingSearchResults = std::move(results);
+      if (pendingSearchResults.empty()) {
+        pendingSearchStatus = emptyMessage;
+      } else if (truncated) {
+        pendingSearchStatus = statusPrefix + "Found " + std::to_string(MAX_SEARCH_RESULTS) +
+                              "+ matches (limit reached)";
+      } else {
+        pendingSearchStatus =
+            statusPrefix + "Found " + std::to_string(pendingSearchResults.size()) + " matches";
+      }
       hasPendingSearchResults = true;
       searchReady = true;
     }

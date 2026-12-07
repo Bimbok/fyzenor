@@ -38,6 +38,7 @@ static void testUtf8AndTruncation() {
 static void testShellEscapeAndFuzzyAndUrl() {
   TEST_CHECK(escapeShellArg("hello") == "'hello'");
   TEST_CHECK(escapeShellArg("it's") == "'it'\\''s'");
+  TEST_CHECK(escapeShellArg("$(rm -rf /)`id`\"quoted\"") == "'$(rm -rf /)`id`\"quoted\"'");
 
   TEST_CHECK(fuzzyMatch("file_manager.cpp", "fmcpp"));
   TEST_CHECK(fuzzyMatch("FileManager", "fm"));
@@ -149,6 +150,13 @@ static void testCacheAndTrashPathsAndGridLayout() {
   if (gl.showInspector) {
     TEST_CHECK(gl.inspH >= 2);
     TEST_CHECK(gl.totalGridH + gl.inspH <= gl.usableH);
+  }
+
+  for (auto [tw, th] : std::vector<std::pair<int, int>>{{0, 0}, {5, 3}, {12, 5}, {21, 9}}) {
+    auto tiny = FileManager::computeGridLayout(tw, th);
+    TEST_CHECK(tiny.numCols >= 1);
+    TEST_CHECK(tiny.visibleRows >= 1);
+    TEST_CHECK(tiny.cardW >= 1);
   }
 }
 

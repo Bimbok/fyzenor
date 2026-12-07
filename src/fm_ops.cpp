@@ -274,6 +274,9 @@ void FileManager::finishAsyncTask(std::shared_ptr<AsyncTask> task, const std::st
     std::lock_guard<std::mutex> lock(taskMutex);
     task->statusMessage = statusMsg;
     if (logHistory) {
+      if (taskHistoryLogs.size() >= 500) {
+        taskHistoryLogs.erase(taskHistoryLogs.begin());
+      }
       taskHistoryLogs.push_back(logMsg);
     }
   }
@@ -436,40 +439,49 @@ void FileManager::startShellBackgroundTask(const std::string& type, const std::s
   });
 }
 
+pid_t FileManager::readTaskPid(const std::shared_ptr<AsyncTask>& task,
+                               const std::string& pidPrefix) const {
+  if (!task)
+    return 0;
+  std::string pidFile =
+      task->pidFile.empty() ? getSecureTaskPidPath(task->id, pidPrefix) : task->pidFile;
+  try {
+    if (fs::exists(pidFile)) {
+      std::ifstream f(pidFile);
+      pid_t pid = 0;
+      if ((f >> pid) && pid > 1) {
+        return pid;
+      }
+    }
+  } catch (...) {
+  }
+  return 0;
+}
+
 void FileManager::toggleTaskPause(std::shared_ptr<AsyncTask> task) {
   if (!task || task->isFinished)
     return;
 
   bool currentlyPaused = task->isPaused;
-  task->isPaused = !currentlyPaused;
+  bool nextPaused = !currentlyPaused;
+  task->isPaused = nextPaused;
 
   if (task->type == "Zip" || task->type == "Extract") {
-    std::string pidFile =
-        task->pidFile.empty()
-            ? getSecureTaskPidPath(task->id, (task->type == "Zip") ? "zip" : "extract")
-            : task->pidFile;
-    try {
-      if (fs::exists(pidFile)) {
-        std::ifstream f(pidFile);
-        pid_t pid = 0;
-        if ((f >> pid) && pid > 1) {
-          if (task->isPaused) {
-            kill(pid, SIGSTOP);
-          } else {
-            kill(pid, SIGCONT);
-          }
-        }
-      }
-    } catch (...) {
+    pid_t pid = readTaskPid(task, (task->type == "Zip") ? "zip" : "extract");
+    if (pid > 1) {
+      kill(pid, nextPaused ? SIGSTOP : SIGCONT);
     }
   }
 
-  if (!task->isPaused) {
+  if (!nextPaused) {
     std::lock_guard<std::mutex> lock(task->pauseMutex);
     task->pauseCv.notify_all();
   }
 
-  task->statusMessage = task->isPaused ? "Paused" : "Running";
+  {
+    std::lock_guard<std::mutex> lock(taskMutex);
+    task->statusMessage = nextPaused ? "Paused" : "Running";
+  }
 }
 
 void FileManager::cancelTask(std::shared_ptr<AsyncTask> task) {
@@ -477,22 +489,15 @@ void FileManager::cancelTask(std::shared_ptr<AsyncTask> task) {
     return;
   task->isCancelled = true;
 
+  bool isSubprocessTask = (task->type == "Zip" || task->type == "Extract");
+  std::string pidPrefix = (task->type == "Zip") ? "zip" : "extract";
+
   if (task->isPaused) {
     task->isPaused = false;
-    if (task->type == "Zip" || task->type == "Extract") {
-      std::string pidFile =
-          task->pidFile.empty()
-              ? getSecureTaskPidPath(task->id, (task->type == "Zip") ? "zip" : "extract")
-              : task->pidFile;
-      try {
-        if (fs::exists(pidFile)) {
-          std::ifstream f(pidFile);
-          pid_t pid = 0;
-          if ((f >> pid) && pid > 1) {
-            kill(pid, SIGCONT);
-          }
-        }
-      } catch (...) {
+    if (isSubprocessTask) {
+      pid_t pid = readTaskPid(task, pidPrefix);
+      if (pid > 1) {
+        kill(pid, SIGCONT);
       }
     }
 
@@ -502,22 +507,13 @@ void FileManager::cancelTask(std::shared_ptr<AsyncTask> task) {
     }
   }
 
-  if (task->type == "Zip" || task->type == "Extract") {
-    std::string pidFile =
-        task->pidFile.empty()
-            ? getSecureTaskPidPath(task->id, (task->type == "Zip") ? "zip" : "extract")
-            : task->pidFile;
-    try {
-      if (fs::exists(pidFile)) {
-        std::ifstream f(pidFile);
-        pid_t pid = 0;
-        if ((f >> pid) && pid > 1) {
-          kill(pid, SIGKILL);
-        }
-        f.close();
-      }
-    } catch (...) {
+  if (isSubprocessTask) {
+    pid_t pid = readTaskPid(task, pidPrefix);
+    if (pid > 1) {
+      kill(pid, SIGKILL);
     }
+    std::string pidFile =
+        task->pidFile.empty() ? getSecureTaskPidPath(task->id, pidPrefix) : task->pidFile;
     try {
       fs::remove(pidFile);
     } catch (...) {

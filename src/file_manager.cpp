@@ -65,7 +65,11 @@ void FileManager::saveCurrentDirCursor() {
   if (selectedIndex < currentFiles.size()) {
     state.selectedPath = currentFiles[selectedIndex].path;
   }
-  dirCursorHistory[currentPath.string()] = state;
+  std::string key = currentPath.string();
+  if (dirCursorHistory.size() >= 1000 && dirCursorHistory.find(key) == dirCursorHistory.end()) {
+    dirCursorHistory.erase(dirCursorHistory.begin());
+  }
+  dirCursorHistory[key] = state;
 }
 
 void FileManager::restoreDirCursor(const fs::path& preferredTarget) {
@@ -470,6 +474,10 @@ FileManager::~FileManager() {
     }
   }
   clearDirectRender();
+  std::error_code rmEc;
+  fs::remove(PREVIEW_TEMP, rmEc);
+  fs::remove(fs::temp_directory_path() / ("fyzenor_grid_tmp_" + std::to_string(getpid()) + ".png"),
+             rmEc);
   std::cout << "\033[?2026l\033[?2004l" << std::flush;
   endwin();
 }
@@ -1009,7 +1017,6 @@ void FileManager::updateLayout() {
     return;
   }
 
-  // Adjusted widths dynamically from layout configuration values and visibility states
   int w1 = (hideParent && hidePinned) ? 0 : static_cast<int>(width * configParentWidth);
   int w3 = (viewMode == ViewMode::VIEW_GRID || hidePreview) ? 0 : (width - w1 - static_cast<int>(width * configCurrentWidth));
   if (w3 < 0)

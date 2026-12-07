@@ -723,6 +723,8 @@ void FileManager::drawPane(WINDOW* win, const fs::path& panePath, const std::vec
               size_t paneSelectedIndex, size_t& paneScrollOffset,
               const std::set<fs::path>& paneMultiSelection, bool paneIsSearching,
               bool paneIsTrashMode, bool hasFocus, bool paneIsDiskUsageMode) {
+  if (!win)
+    return;
   werase(win);
   if (hasFocus)
     wattron(win, COLOR_PAIR(18) | A_BOLD);
@@ -2193,12 +2195,7 @@ void FileManager::drawPreview() {
         if (type == PreviewType::IMAGE) {
           auto it = sessionImageCache.find(file.path.string());
           if (it != sessionImageCache.end()) {
-            auto kit = std::find(sessionImageCacheKeys.begin(), sessionImageCacheKeys.end(),
-                                 file.path.string());
-            if (kit != sessionImageCacheKeys.end()) {
-              sessionImageCacheKeys.erase(kit);
-            }
-            sessionImageCacheKeys.push_back(file.path.string());
+            touchSessionImageCacheLocked(file.path.string());
 
             cachedBase64 = it->second.b64;
             cachedImgW = it->second.w;

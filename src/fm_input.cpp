@@ -166,6 +166,11 @@ void FileManager::run() {
   bool needsRedraw = true;
 
   while (true) {
+    if (g_terminationSignal != 0) {
+      cwdFile.clear();
+      shouldExit = true;
+      return;
+    }
     if (shouldExit) {
       return;
     }
@@ -703,9 +708,12 @@ void FileManager::run() {
     }
     if (ch == KEY_RESIZE) {
       clearDirectRender();
-      sessionImageCache.clear();
-      sessionImageCacheKeys.clear();
-      cachedPath = "";
+      {
+        std::lock_guard<std::mutex> lock(previewMutex);
+        sessionImageCache.clear();
+        sessionImageCacheKeys.clear();
+        cachedPath = "";
+      }
       updateLayout();
       needsRedraw = true;
       continue;

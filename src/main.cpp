@@ -77,8 +77,17 @@ int main(int argc, char* argv[]) {
     }
   }
 
+  installSignalHandlers();
   loadConfiguration();
-  FileManager fm(startPath, chooserFile, cwdFile);
-  fm.run();
+  try {
+    FileManager fm(startPath, chooserFile, cwdFile);
+    fm.run();
+  } catch (const std::exception& e) {
+    std::cerr << "Fyzenor fatal error: " << e.what() << std::endl;
+    return 1;
+  } catch (...) {
+    std::cerr << "Fyzenor encountered an unexpected fatal error." << std::endl;
+    return 1;
+  }
   return 0;
 }

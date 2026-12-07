@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <clocale>
 #include <cmath>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -57,6 +58,7 @@ std::set<std::string> ARCHIVE_EXTS = {
 bool configShowHidden = false;
 std::string configSortMode = "name";
 std::string configViewMode = "columns";
+volatile sig_atomic_t g_terminationSignal = 0;
 bool configGridThumbnails = true;
 double configParentWidth = 0.18;
 double configCurrentWidth = 0.32;
@@ -1674,6 +1676,28 @@ std::string getPreferredEditor() {
     return "nano";
   }
   return "vi";
+}
+
+namespace {
+void handleTerminationSignal(int sig) {
+  g_terminationSignal = sig;
+}
+} // namespace
+
+void installSignalHandlers() {
+  struct sigaction sa{};
+  sa.sa_handler = handleTerminationSignal;
+  sigemptyset(&sa.sa_mask);
+  sa.sa_flags = 0;
+  sigaction(SIGINT, &sa, nullptr);
+  sigaction(SIGTERM, &sa, nullptr);
+  sigaction(SIGHUP, &sa, nullptr);
+
+  struct sigaction saPipe{};
+  saPipe.sa_handler = SIG_IGN;
+  sigemptyset(&saPipe.sa_mask);
+  saPipe.sa_flags = 0;
+  sigaction(SIGPIPE, &saPipe, nullptr);
 }
 
 

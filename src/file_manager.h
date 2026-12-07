@@ -145,7 +145,7 @@ private:
   std::vector<std::string> sessionImageCacheKeys;
   std::string cachedPath;
   std::string requestedPath;
-  long long requestID = 0;
+  std::atomic<long long> requestID{0};
   bool lastWasDirectRender = false;
   std::string lastDrawnPath = "";
   int previewScrollOffset = 0;
@@ -307,6 +307,12 @@ public:
   FILE* spawnSearchPipe(const std::string& cmd, long long reqId, pid_t& outPid);
 
   void cancelSearch();
+
+  void touchSessionImageCacheLocked(const std::string& path);
+  void insertSessionImageCacheLocked(const std::string& path, const std::string& b64, int w, int h);
+  bool readPreviewCommandOutput(const std::string& cmd, long long reqId,
+                                std::vector<std::string>& lines, int maxLines = 300);
+  pid_t readTaskPid(const std::shared_ptr<AsyncTask>& task, const std::string& pidPrefix) const;
 
   ~FileManager();
 

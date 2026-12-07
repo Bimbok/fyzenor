@@ -17,42 +17,56 @@
 
 // Definition of configuration constants
 std::set<std::string> VIDEO_EXTS = {
-    ".mp4", ".mkv", ".avi", ".mov", ".flv", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg"
+    ".mp4", ".mkv", ".avi", ".mov", ".flv", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg",
+    ".ts", ".m2ts", ".vob", ".ogv", ".3gp", ".f4v"
 };
 std::set<std::string> IMAGE_EXTS = {
-    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg", ".tiff", ".ico", ".psd", ".ai"
+    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg", ".tiff", ".tif", ".ico",
+    ".psd", ".ai", ".avif", ".heic", ".heif", ".jxl", ".raw", ".cr2", ".nef", ".dng",
+    ".exr", ".hdr", ".xcf", ".kra", ".fig"
 };
 std::set<std::string> FRONTEND_EXTS = {
-    ".js", ".jsx", ".ts", ".tsx", ".css", ".scss", ".sass", ".less", ".styl",
+    ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx",
+    ".css", ".scss", ".sass", ".less", ".styl",
     ".vue", ".html", ".svelte", ".htm", ".astro", ".mjx", ".dart", ".swift"
 };
 std::set<std::string> SCRIPTS_EXTS = {
-    ".sh", ".bash", ".zsh", ".fish", ".ksh", ".command", ".pl", ".pm", ".t", ".awk",
+    ".sh", ".bash", ".zsh", ".fish", ".ksh", ".csh", ".tcsh", ".nu", ".command",
+    ".pl", ".pm", ".t", ".awk", ".el", ".just",
     ".ps1", ".psm1", ".bat", ".cmd", ".vbs", ".wsf"
 };
 std::set<std::string> CONFIG_EXTS = {
     ".json", ".json5", ".jsonc", ".xml", ".xsd", ".xsl", ".gpx", ".yaml", ".yml",
-    ".toml", ".ini", ".conf", ".cfg", ".prefs", ".properties", ".lock",
+    ".toml", ".ini", ".conf", ".cfg", ".prefs", ".properties", ".lock", ".hl",
+    ".nix", ".hcl", ".tf", ".tfvars", ".editorconfig", ".prettierrc", ".nvmrc", ".service",
     ".env", ".dockerfile", ".gitignore", ".gitconfig", ".gitattributes", ".gitmodules"
 };
 std::set<std::string> DOCUMENTATION_EXTS = {
     ".md", ".markdown", ".txt", ".text", ".log", ".pdf",
-    ".doc", ".docx", ".odt", ".rtf", ".ppt", ".pptx", ".odp", ".xls", ".xlsx", ".ods", ".csv"
+    ".tex", ".bib", ".typ", ".rst", ".adoc", ".org",
+    ".doc", ".docx", ".odt", ".rtf", ".ppt", ".pptx", ".odp",
+    ".xls", ".xlsx", ".ods", ".csv", ".tsv"
 };
 std::set<std::string> CORE_EXTS = {
     ".py", ".pyw", ".ipynb", ".pyc", ".pyd", ".rb", ".ru", ".gemspec", ".php",
-    ".cpp", ".cxx", ".cc", ".hpp", ".hxx", ".ixx", ".c", ".h", ".rs",
-    ".java", ".class", ".jar", ".war", ".go", ".lua", ".sql", ".db", ".sqlite",
-    ".sqlite3", ".db3", ".mdb", ".accdb", ".cmake", ".make", ".diff", ".patch",
+    ".cpp", ".cxx", ".cc", ".hpp", ".hxx", ".ixx", ".c++", ".h++", ".c", ".h",
+    ".rs", ".zig", ".odin", ".v", ".vsh", ".gleam", ".nim", ".asm", ".s",
+    ".ex", ".exs", ".erl", ".hrl", ".ml", ".mli",
+    ".java", ".class", ".jar", ".war", ".go", ".lua", ".luau",
+    ".sql", ".db", ".sqlite", ".sqlite3", ".db3", ".mdb", ".accdb",
+    ".proto", ".graphql", ".gql", ".prisma", ".glsl", ".wgsl", ".hlsl", ".vert", ".frag",
+    ".cmake", ".make", ".diff", ".patch",
     ".kt", ".kts", ".cs", ".csx", ".scala", ".sc", ".hs", ".lhs",
     ".clj", ".cljs", ".cljc", ".edn", ".r", ".rmd", ".jl", ".fs", ".fsi", ".fsx"
 };
-std::set<std::string> FONT_EXTS = {".woff", ".woff2", ".ttf", ".eot", ".otf"};
+std::set<std::string> FONT_EXTS = {".woff", ".woff2", ".ttf", ".eot", ".otf", ".pfb", ".pfm", ".dfont"};
 std::set<std::string> AUDIO_EXTS = {
-    ".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma", ".opus", ".mid", ".midi"
+    ".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".wma", ".opus", ".mid", ".midi",
+    ".alac", ".aiff", ".ape", ".dsd", ".dsf", ".wv", ".mka", ".amr"
 };
 std::set<std::string> ARCHIVE_EXTS = {
-    ".zip", ".tar", ".gz", ".tgz", ".7z", ".rar", ".xz", ".bz2", ".tbz2", ".lzma", ".cab"
+    ".zip", ".tar", ".gz", ".tgz", ".7z", ".rar", ".xz", ".bz2", ".tbz2", ".tbz",
+    ".txz", ".lzma", ".zst", ".lz4", ".cpio", ".cab"
 };
 
 bool configShowHidden = false;
@@ -432,236 +446,270 @@ FileStyle getFileStyle(const std::string& name, const std::string& ext, bool isD
   std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), ::tolower);
 
   if (isDir) {
-    if (lowerName == ".git" || lowerName == ".github" || lowerName == "git")
-      return {1, " "};
-    if (lowerName == "node_modules")
-      return {1, " "};
-    if (lowerName == "src" || lowerName == "source" || lowerName == "sources" || lowerName == "code")
-      return {1, "󱧼 "};
-    if (lowerName == "build" || lowerName == "bin" || lowerName == "target" ||
-        lowerName == "dist" || lowerName == "out" || lowerName == "release" || lowerName == "debug")
-      return {1, "󱂀 "};
-    if (lowerName == "include" || lowerName == "headers" || lowerName == "include_dir" || lowerName == "inc")
-      return {1, "󰙶 "};
-    if (lowerName == "test" || lowerName == "tests" || lowerName == "spec" || lowerName == "specs" ||
-        lowerName == "__tests__" || lowerName == "testing")
-      return {1, "󰙨 "};
-    if (lowerName == "doc" || lowerName == "docs" || lowerName == "documentation" || lowerName == "manual")
-      return {1, "󰈙 "};
-    if (lowerName == "img" || lowerName == "images" || lowerName == "pictures" || lowerName == "pics" ||
-        lowerName == "photos" || lowerName == "assets" || lowerName == "static" || lowerName == "public")
-      return {1, "󰥶 "};
-    if (lowerName == "music" || lowerName == "songs" || lowerName == "audio" || lowerName == "sounds")
-      return {1, "󰎆 "};
-    if (lowerName == "video" || lowerName == "videos" || lowerName == "movies" || lowerName == "clips")
-      return {1, "󰎁 "};
-    if (lowerName == "downloads" || lowerName == "download")
-      return {1, "󰇚 "};
-    if (lowerName == "desktop")
-      return {1, "󰪧 "};
-    if (lowerName == "documents" || lowerName == "document")
-      return {1, "󱧬 "};
-    if (lowerName == ".vscode" || lowerName == ".idea" || lowerName == ".settings")
-      return {1, " "};
-    if (lowerName == "config" || lowerName == ".config" || lowerName == "settings" || lowerName == "preferences")
-      return {1, " "};
-    if (lowerName == "lib" || lowerName == "libs" || lowerName == "library" || lowerName == "libraries")
-      return {1, "󰓏 "};
-    if (lowerName == "temp" || lowerName == "tmp" || lowerName == "cache" || lowerName == ".cache")
-      return {1, "󰏕 "};
-    if (lowerName == "db" || lowerName == "database" || lowerName == "sql" || lowerName == "data")
-      return {1, " "};
-    if (lowerName == "logs" || lowerName == "log")
-      return {1, "󰘔 "};
-    if (lowerName == "backup" || lowerName == "backups" || lowerName == "archive" || lowerName == "archives")
-      return {1, "󰁯 "};
-    if (lowerName == ".ssh" || lowerName == "ssh" || lowerName == "keys" || lowerName == ".gnupg")
-      return {1, "󰣀 "};
-    if (lowerName == "mail" || lowerName == "email" || lowerName == "mails")
-      return {1, "󰇰 "};
-    if (lowerName == "games" || lowerName == "game")
-      return {1, "󰊖 "};
-    if (lowerName == "apps" || lowerName == "applications" || lowerName == "programs")
-      return {1, "󰀻 "};
-    if (lowerName == "theme" || lowerName == "themes" || lowerName == "styles" || lowerName == "css")
-      return {1, "󰔎 "};
-
+    static const std::unordered_map<std::string, FileStyle> DIR_STYLES = {
+        {".git", {1, " "}}, {".github", {1, " "}}, {"git", {1, " "}},
+        {"node_modules", {1, " "}},
+        {"src", {1, "󱧼 "}}, {"source", {1, "󱧼 "}}, {"sources", {1, "󱧼 "}}, {"code", {1, "󱧼 "}},
+        {"build", {1, "󱂀 "}}, {"bin", {1, "󱂀 "}}, {"target", {1, "󱂀 "}},
+        {"dist", {1, "󱂀 "}}, {"out", {1, "󱂀 "}}, {"release", {1, "󱂀 "}}, {"debug", {1, "󱂀 "}},
+        {"include", {1, "󰙶 "}}, {"headers", {1, "󰙶 "}}, {"include_dir", {1, "󰙶 "}}, {"inc", {1, "󰙶 "}},
+        {"test", {1, "󰙨 "}}, {"tests", {1, "󰙨 "}}, {"spec", {1, "󰙨 "}}, {"specs", {1, "󰙨 "}},
+        {"__tests__", {1, "󰙨 "}}, {"testing", {1, "󰙨 "}},
+        {"doc", {1, "󰈙 "}}, {"docs", {1, "󰈙 "}}, {"documentation", {1, "󰈙 "}}, {"manual", {1, "󰈙 "}},
+        {"ebooks", {1, "\uF02D "}}, {"books", {1, "\uF02D "}},
+        {"notes", {1, "\uF02D "}}, {"vault", {1, "\uF02D "}}, {"obsidian", {1, "\uF02D "}}, {".obsidian", {1, "\uF02D "}},
+        {"img", {1, "󰥶 "}}, {"images", {1, "󰥶 "}}, {"pictures", {1, "󰥶 "}}, {"pics", {1, "󰥶 "}},
+        {"photos", {1, "󰥶 "}}, {"assets", {1, "󰥶 "}}, {"static", {1, "󰥶 "}}, {"public", {1, "󰥶 "}},
+        {"screenshots", {1, "\U000F0379 "}}, {"screenshot", {1, "\U000F0379 "}},
+        {"wallpaper", {1, "\U000F0E09 "}}, {"wallpapers", {1, "\U000F0E09 "}},
+        {"music", {1, "󰎆 "}}, {"songs", {1, "󰎆 "}}, {"audio", {1, "󰎆 "}}, {"sounds", {1, "󰎆 "}},
+        {"video", {1, "󰎁 "}}, {"videos", {1, "󰎁 "}}, {"movies", {1, "󰎁 "}},
+        {"series", {1, "󰎁 "}}, {"anime", {1, "󰎁 "}}, {"clips", {1, "󰎁 "}},
+        {"downloads", {1, "󰇚 "}}, {"download", {1, "󰇚 "}},
+        {"desktop", {1, "󰪧 "}},
+        {"documents", {1, "󱧬 "}}, {"document", {1, "󱧬 "}},
+        {".vscode", {1, " "}}, {".idea", {1, " "}}, {".settings", {1, " "}},
+        {"nvim", {1, "\uE62B "}}, {".nvim", {1, "\uE62B "}},
+        {"kitty", {1, "\uE795 "}}, {"tmux", {1, "\uE795 "}}, {"fish", {1, "\uE795 "}}, {"zsh", {1, "\uE795 "}},
+        {"hypr", {1, "\uF359 "}}, {".hypr", {1, "\uF359 "}},
+        {"hyprland", {1, "\uF359 "}}, {".hyprland", {1, "\uF359 "}},
+        {"discord", {1, "\U000F066F "}}, {".discord", {1, "\U000F066F "}},
+        {"discordcanary", {1, "\U000F066F "}}, {"discordptb", {1, "\U000F066F "}},
+        {"vencord", {1, "\U000F066F "}}, {"vesktop", {1, "\U000F066F "}},
+        {"betterdiscord", {1, "\U000F066F "}}, {".betterdiscord", {1, "\U000F066F "}},
+        {"armcord", {1, "\U000F066F "}}, {"equibop", {1, "\U000F066F "}}, {"legcord", {1, "\U000F066F "}},
+        {"config", {1, " "}}, {".config", {1, " "}}, {"settings", {1, " "}}, {"preferences", {1, " "}},
+        {"lib", {1, "󰓏 "}}, {"libs", {1, "󰓏 "}}, {"library", {1, "󰓏 "}}, {"libraries", {1, "󰓏 "}},
+        {"plugins", {1, "\U000F0431 "}}, {".plugins", {1, "\U000F0431 "}},
+        {"fonts", {1, "\U000F0277 "}}, {".fonts", {1, "\U000F0277 "}},
+        {"lua", {1, " "}}, {"scripts", {1, "\uE795 "}},
+        {"android", {1, "\U000F0032 "}}, {".android", {1, "\U000F0032 "}},
+        {"apk", {1, "\U000F0032 "}}, {"apks", {1, "\U000F0032 "}},
+        {"ios", {1, "\U000F0035 "}},
+        {"docker", {1, "󰡨 "}}, {".docker", {1, "󰡨 "}},
+        {"k8s", {1, "\U000F10FE "}}, {".kube", {1, "\U000F10FE "}},
+        {"terraform", {1, "\U000F1062 "}}, {".terraform", {1, "\U000F1062 "}},
+        {"api", {1, "󱧼 "}}, {"routes", {1, "󱧼 "}}, {"components", {1, "󱧼 "}},
+        {"hooks", {1, "󱧼 "}}, {"utils", {1, "󱧼 "}}, {"helpers", {1, "󱧼 "}},
+        {"models", {1, "󱧼 "}}, {"views", {1, "󱧼 "}}, {"controllers", {1, "󱧼 "}}, {"services", {1, "󱧼 "}},
+        {"temp", {1, "󰏕 "}}, {"tmp", {1, "󰏕 "}}, {"cache", {1, "󰏕 "}}, {".cache", {1, "󰏕 "}},
+        {"trash", {1, "\U000F0A7A "}}, {".trash", {1, "\U000F0A7A "}},
+        {"db", {1, " "}}, {"database", {1, " "}}, {"sql", {1, " "}},
+        {"data", {1, " "}}, {"migrations", {1, " "}},
+        {"logs", {1, "󰘔 "}}, {"log", {1, "󰘔 "}},
+        {"backup", {1, "󰁯 "}}, {"backups", {1, "󰁯 "}}, {"archive", {1, "󰁯 "}}, {"archives", {1, "󰁯 "}},
+        {".ssh", {1, "󰣀 "}}, {"ssh", {1, "󰣀 "}}, {"keys", {1, "󰣀 "}}, {".gnupg", {1, "󰣀 "}},
+        {"mail", {1, "󰇰 "}}, {"email", {1, "󰇰 "}}, {"mails", {1, "󰇰 "}},
+        {"games", {1, "󰊖 "}}, {"game", {1, "󰊖 "}},
+        {"apps", {1, "󰀻 "}}, {"applications", {1, "󰀻 "}}, {"programs", {1, "󰀻 "}},
+        {"theme", {1, "󰔎 "}}, {"themes", {1, "󰔎 "}}, {"styles", {1, "󰔎 "}}, {"css", {1, "󰔎 "}},
+    };
+    auto it = DIR_STYLES.find(lowerName);
+    if (it != DIR_STYLES.end())
+      return it->second;
     return {1, isEmptyDir ? " " : ICON_DIR};
   }
 
-  if (lowerName == "cmakelists.txt")
-    return {16, " "};
-  if (lowerName == "makefile" || lowerName == "gnumakefile" || lowerName == "makefile.win" ||
-      lowerName == "makefile.am" || lowerName == "makefile.in")
-    return {16, " "};
-  if (lowerName == "license" || lowerName == "license.txt" || lowerName == "copying" ||
-      lowerName == "license.md" || lowerName == "copyleft")
-    return {26, "󰘥 "};
-  if (lowerName == "readme" || lowerName == "readme.md" || lowerName == "readme.txt" ||
-      lowerName == "changelog" || lowerName == "changelog.md" || lowerName == "contributing.md")
-    return {27, "󰂺 "};
-  if (lowerName == "package.json")
-    return {24, " "};
-  if (lowerName == "package-lock.json" || lowerName == "yarn.lock" || lowerName == "pnpm-lock.yaml")
-    return {25, " "};
-  if (lowerName == "cargo.toml")
-    return {16, " "};
-  if (lowerName == "cargo.lock")
-    return {25, " "};
-  if (lowerName == "go.mod" || lowerName == "go.sum" || lowerName == "go.work")
-    return {16, " "};
-  if (lowerName == "composer.json" || lowerName == "composer.lock")
-    return {16, " "};
-  if (lowerName == "gemfile" || lowerName == "gemfile.lock")
-    return {16, " "};
-  if (lowerName == "dockerfile" || lowerName == ".dockerignore")
-    return {25, "󰡨 "};
-  if (lowerName == "docker-compose.yml" || lowerName == "docker-compose.yaml")
-    return {25, "󰡨 "};
-  if (lowerName == ".gitignore" || lowerName == ".gitconfig" || lowerName == ".gitattributes" || lowerName == ".gitmodules")
-    return {25, " "};
-  if (lowerName == ".env" || lowerName == ".env.local" || lowerName == ".env.development" ||
-      lowerName == ".env.test" || lowerName == ".env.production")
-    return {25, " "};
-  if (lowerName == "webpack.config.js" || lowerName == "webpack.config.ts")
-    return {24, "󰘦 "};
-  if (lowerName == "tsconfig.json")
-    return {25, " "};
-  if (lowerName == "babel.config.js" || lowerName == "babel.config.json")
-    return {24, " "};
-  if (lowerName == "vite.config.js" || lowerName == "vite.config.ts")
-    return {24, "⚡ "};
-  if (lowerName == "tailwind.config.js" || lowerName == "tailwind.config.ts")
-    return {24, "󱏿 "};
-  if (lowerName == "eslint.config.js" || lowerName == ".eslintrc" || lowerName == ".eslintrc.js" ||
-      lowerName == ".eslintrc.json" || lowerName == ".eslintignore")
-    return {25, " "};
-  if (lowerName == ".bashrc" || lowerName == ".bash_profile" || lowerName == ".bash_logout" ||
-      lowerName == ".zshrc" || lowerName == ".zshenv" || lowerName == ".zprofile")
-    return {26, " "};
-  if (lowerName == ".vimrc" || lowerName == ".nvimrc" || lowerName == "init.vim")
-    return {25, " "};
+  static const std::unordered_map<std::string, FileStyle> EXACT_FILE_STYLES = {
+      {"cmakelists.txt", {16, " "}},
+      {"makefile", {16, " "}}, {"gnumakefile", {16, " "}}, {"makefile.win", {16, " "}},
+      {"makefile.am", {16, " "}}, {"makefile.in", {16, " "}},
+      {"justfile", {26, " "}}, {".justfile", {26, " "}},
+      {"meson.build", {16, " "}}, {"meson_options.txt", {25, " "}}, {"build.ninja", {16, " "}},
+      {"pkgbuild", {17, "\uF303 "}},
+      {"license", {26, "󰘥 "}}, {"license.txt", {26, "󰘥 "}}, {"copying", {26, "󰘥 "}},
+      {"license.md", {26, "󰘥 "}}, {"copyleft", {26, "󰘥 "}},
+      {"security.md", {26, "\U000F0483 "}},
+      {"readme", {27, "󰂺 "}}, {"readme.md", {27, "󰂺 "}}, {"readme.txt", {27, "󰂺 "}},
+      {"changelog", {27, "󰂺 "}}, {"changelog.md", {27, "󰂺 "}}, {"contributing.md", {27, "󰂺 "}},
+      {"agents.md", {27, "\U000F06A9 "}}, {"claude.md", {27, "\U000F06A9 "}},
+      {"gemini.md", {27, "\U000F06A9 "}}, {"robots.txt", {25, "\U000F06A9 "}},
+      {"sitemap.xml", {25, "󰗀 "}},
+      {"package.json", {24, " "}},
+      {"package-lock.json", {25, " "}}, {"yarn.lock", {25, " "}}, {"pnpm-lock.yaml", {25, " "}},
+      {"deno.json", {24, " "}}, {"deno.jsonc", {24, " "}}, {"deno.lock", {25, " "}},
+      {"bun.lock", {25, " "}}, {"bun.lockb", {25, " "}}, {"bunfig.toml", {25, " "}},
+      {"cargo.toml", {16, " "}}, {"cargo.lock", {25, " "}},
+      {"pyproject.toml", {16, " "}}, {"requirements.txt", {16, " "}}, {"pipfile", {16, " "}},
+      {"poetry.lock", {25, " "}}, {"uv.lock", {25, " "}}, {".python-version", {25, " "}},
+      {"flake.nix", {25, "\uF313 "}}, {"flake.lock", {25, "\uF313 "}},
+      {"default.nix", {25, "\uF313 "}}, {"shell.nix", {25, "\uF313 "}},
+      {"go.mod", {16, " "}}, {"go.sum", {16, " "}}, {"go.work", {16, " "}},
+      {"composer.json", {16, " "}}, {"composer.lock", {16, " "}},
+      {"gemfile", {16, " "}}, {"gemfile.lock", {16, " "}},
+      {"dockerfile", {25, "󰡨 "}}, {".dockerignore", {25, "󰡨 "}},
+      {"docker-compose.yml", {25, "󰡨 "}}, {"docker-compose.yaml", {25, "󰡨 "}},
+      {".gitignore", {25, " "}}, {".gitconfig", {25, " "}},
+      {".gitattributes", {25, " "}}, {".gitmodules", {25, " "}},
+      {".env", {25, " "}}, {".env.local", {25, " "}}, {".env.development", {25, " "}},
+      {".env.test", {25, " "}}, {".env.production", {25, " "}},
+      {"webpack.config.js", {24, "󰘦 "}}, {"webpack.config.ts", {24, "󰘦 "}},
+      {"tsconfig.json", {25, " "}},
+      {"babel.config.js", {24, " "}}, {"babel.config.json", {24, " "}},
+      {"vite.config.js", {24, "\U000F140B "}}, {"vite.config.ts", {24, "\U000F140B "}},
+      {"next.config.js", {24, " "}}, {"next.config.mjs", {24, " "}}, {"next.config.ts", {24, " "}},
+      {"nuxt.config.ts", {24, " "}}, {"nuxt.config.js", {24, " "}},
+      {"astro.config.mjs", {24, "\U000F14DE "}}, {"astro.config.ts", {24, "\U000F14DE "}},
+      {"tailwind.config.js", {24, "󱏿 "}}, {"tailwind.config.ts", {24, "󱏿 "}},
+      {"eslint.config.js", {25, " "}}, {".eslintrc", {25, " "}}, {".eslintrc.js", {25, " "}},
+      {".eslintrc.json", {25, " "}}, {".eslintignore", {25, " "}},
+      {".prettierrc", {25, " "}}, {".prettierignore", {25, " "}},
+      {".editorconfig", {25, " "}}, {".nvmrc", {24, " "}}, {".node-version", {24, " "}},
+      {".bashrc", {26, " "}}, {".bash_profile", {26, " "}}, {".bash_logout", {26, " "}},
+      {".zshrc", {26, " "}}, {".zshenv", {26, " "}}, {".zprofile", {26, " "}},
+      {".vimrc", {25, "\uE62B "}}, {".nvimrc", {25, "\uE62B "}}, {"init.vim", {25, "\uE62B "}},
+      {"hyprland.conf", {25, "\uF359 "}}, {"hyprlock.conf", {25, "\uF359 "}},
+      {"hypridle.conf", {25, "\uF359 "}}, {"hyprpaper.conf", {25, "\uF359 "}},
+      {"hyprsunset.conf", {25, "\uF359 "}}, {"hyprlauncher.conf", {25, "\uF359 "}},
+      {"hyprqt6engine.conf", {25, "\uF359 "}}, {"hyprpm.toml", {25, "\uF359 "}},
+      {"xdph.conf", {25, "\uF359 "}},
+  };
+  if (auto it = EXACT_FILE_STYLES.find(lowerName); it != EXACT_FILE_STYLES.end())
+    return it->second;
 
-  if (ext == ".py" || ext == ".pyw" || ext == ".ipynb" || ext == ".pyc" || ext == ".pyd")
-    return {16, " "};
-  if (ext == ".rs")
-    return {16, " "};
-  if (ext == ".go")
-    return {16, " "};
-  if (ext == ".cpp" || ext == ".cxx" || ext == ".cc" || ext == ".hpp" || ext == ".hxx" || ext == ".ixx" || ext == ".c++" || ext == ".h++")
-    return {16, " "};
-  if (ext == ".c" || ext == ".h")
-    return {16, " "};
-  if (ext == ".zig")
-    return {16, " "};
-  if (ext == ".cmake")
-    return {16, " "};
-  if (ext == ".nim")
-    return {16, " "};
-  if (ext == ".ex" || ext == ".exs")
-    return {16, " "};
-  if (ext == ".erl" || ext == ".hrl")
-    return {16, " "};
-  if (ext == ".ml" || ext == ".mli")
-    return {16, " "};
-  if (ext == ".java" || ext == ".class" || ext == ".jar" || ext == ".war")
-    return {16, " "};
-  if (ext == ".js" || ext == ".mjs" || ext == ".cjs")
-    return {24, " "};
-  if (ext == ".ts" || ext == ".mts" || ext == ".cts")
-    return {24, " "};
-  if (ext == ".tsx")
-    return {24, " "};
-  if (ext == ".jsx")
-    return {24, " "};
-  if (ext == ".vue")
-    return {24, " "};
-  if (ext == ".svelte")
-    return {24, " "};
-  if (ext == ".php" || ext == ".phtml" || ext == ".php4" || ext == ".php5")
-    return {16, " "};
-  if (ext == ".rb" || ext == ".ru" || ext == ".gemspec")
-    return {16, " "};
-  if (ext == ".lua")
-    return {16, " "};
-  if (ext == ".pl" || ext == ".pm" || ext == ".t")
-    return {26, " "};
-  if (ext == ".hs" || ext == ".lhs")
-    return {16, " "};
-  if (ext == ".scala" || ext == ".sc")
-    return {16, " "};
-  if (ext == ".clj" || ext == ".cljs" || ext == ".cljc" || ext == ".edn")
-    return {16, " "};
-  if (ext == ".r" || ext == ".rmd")
-    return {16, " "};
-  if (ext == ".jl")
-    return {16, " "};
-  if (ext == ".dart")
-    return {24, " "};
-  if (ext == ".swift")
-    return {16, " "};
-  if (ext == ".kt" || ext == ".kts")
-    return {16, " "};
-  if (ext == ".cs" || ext == ".csx")
-    return {16, " "};
-  if (ext == ".fs" || ext == ".fsi" || ext == ".fsx")
-    return {16, " "};
-  if (ext == ".sql" || ext == ".db" || ext == ".sqlite" || ext == ".sqlite3" || ext == ".db3" || ext == ".mdb" || ext == ".accdb")
-    return {25, " "};
-  if (ext == ".html" || ext == ".htm")
-    return {24, " "};
-  if (ext == ".css")
-    return {24, " "};
-  if (ext == ".scss" || ext == ".sass")
-    return {24, " "};
-  if (ext == ".less")
-    return {24, " "};
-  if (ext == ".styl")
-    return {24, " "};
-  if (ext == ".sh" || ext == ".bash" || ext == ".zsh" || ext == ".fish" || ext == ".ksh" || ext == ".command")
-    return {26, " "};
-  if (ext == ".ps1" || ext == ".psm1" || ext == ".bat" || ext == ".cmd" || ext == ".vbs" || ext == ".wsf")
-    return {26, " "};
-  if (ext == ".json" || ext == ".json5" || ext == ".jsonc")
-    return {25, " "};
-  if (ext == ".yaml" || ext == ".yml")
-    return {25, " "};
-  if (ext == ".toml" || ext == ".ini" || ext == ".conf" || ext == ".cfg" || ext == ".prefs" || ext == ".properties")
-    return {25, " "};
-  if (ext == ".xml" || ext == ".xsd" || ext == ".xsl" || ext == ".gpx")
-    return {25, "󰗀 "};
-  if (ext == ".md" || ext == ".markdown")
-    return {27, " "};
-  if (ext == ".txt" || ext == ".text" || ext == ".log")
-    return {27, "󰈙 "};
-  if (ext == ".pdf")
-    return {27, "󰈦 "};
-  if (ext == ".doc" || ext == ".docx" || ext == ".odt" || ext == ".rtf")
-    return {27, "󰈬 "};
-  if (ext == ".xls" || ext == ".xlsx" || ext == ".ods" || ext == ".csv")
-    return {27, "󰈛 "};
-  if (ext == ".ppt" || ext == ".pptx" || ext == ".odp")
-    return {27, "󰈧 "};
+  std::string lowerExt = ext;
+  std::transform(lowerExt.begin(), lowerExt.end(), lowerExt.begin(), ::tolower);
 
-  if (VIDEO_EXTS.count(ext))
+  // Hyprland modular config files (e.g., hyprbars.conf, hypr*.conf)
+  if (lowerName.rfind("hypr", 0) == 0 && (lowerExt == ".conf" || lowerExt == ".hl"))
+    return {25, "\uF359 "};
+
+  // Check compound extensions for archives/packages such as .pkg.tar.zst or .tar.gz
+  if (lowerName.size() > 12 && lowerName.compare(lowerName.size() - 12, 12, ".pkg.tar.zst") == 0)
+    return {17, "\uF303 "};
+
+  static const std::unordered_map<std::string, FileStyle> EXT_STYLES = {
+      // Android & Mobile packages
+      {".apk", {17, "\uE70E "}}, {".apks", {17, "\uE70E "}}, {".apkm", {17, "\uE70E "}},
+      {".xapk", {17, "\uE70E "}}, {".aab", {17, "\uE70E "}}, {".obb", {17, "\uE70E "}},
+      {".ipa", {17, "\U000F0035 "}},
+
+      // OS installers, packages, binaries & disk/VM images
+      {".deb", {17, "\uE77D "}}, {".rpm", {17, "\uE7BB "}},
+      {".dmg", {17, "\U000F0035 "}}, {".pkg", {17, "\U000F0035 "}},
+      {".appimage", {26, "\U000F03D7 "}}, {".flatpak", {17, "\U000F03D7 "}},
+      {".flatpakref", {25, "\U000F03D7 "}}, {".snap", {17, "\U000F03D7 "}},
+      {".xbps", {17, "\U000F03D7 "}}, {".zst", {17, "\U000F03D7 "}},
+      {".lz4", {17, "\U000F03D7 "}}, {".cpio", {17, "\U000F03D7 "}}, {".cab", {17, "\U000F03D7 "}},
+      {".exe", {26, "\U000F05B3 "}}, {".msi", {17, "\U000F05B3 "}}, {".msix", {17, "\U000F05B3 "}},
+      {".dll", {25, "\U000F05B3 "}}, {".sys", {25, "\U000F05B3 "}},
+      {".so", {25, "\uEAE8 "}}, {".a", {25, "\uEAE8 "}}, {".o", {25, "\uEAE8 "}},
+      {".bin", {26, "\uEAE8 "}}, {".elf", {26, "\uEAE8 "}},
+      {".wasm", {16, "\uE6A1 "}},
+      {".desktop", {25, "\U000F07C0 "}},
+      {".iso", {17, "\U000F05EE "}}, {".img", {17, "\U000F05EE "}}, {".qcow2", {17, "\U000F05EE "}},
+      {".vdi", {17, "\U000F05EE "}}, {".vmdk", {17, "\U000F05EE "}},
+      {".ova", {17, "\U000F05EE "}}, {".ovf", {17, "\U000F05EE "}}, {".rom", {17, "\U000F05EE "}},
+
+      // Languages & Systems
+      {".py", {16, " "}}, {".pyw", {16, " "}}, {".ipynb", {16, " "}},
+      {".pyc", {16, " "}}, {".pyd", {16, " "}},
+      {".rs", {16, " "}},
+      {".go", {16, " "}},
+      {".cpp", {16, " "}}, {".cxx", {16, " "}}, {".cc", {16, " "}},
+      {".hpp", {16, " "}}, {".hxx", {16, " "}}, {".ixx", {16, " "}},
+      {".c++", {16, " "}}, {".h++", {16, " "}},
+      {".c", {16, " "}}, {".h", {16, " "}},
+      {".zig", {16, " "}}, {".odin", {16, "\U000F061A "}}, {".asm", {16, "\U000F061A "}}, {".s", {16, "\U000F061A "}},
+      {".v", {16, " "}}, {".vsh", {26, " "}},
+      {".cmake", {16, " "}},
+      {".nim", {16, " "}}, {".gleam", {16, " "}},
+      {".ex", {16, " "}}, {".exs", {16, " "}},
+      {".erl", {16, " "}}, {".hrl", {16, " "}},
+      {".ml", {16, " "}}, {".mli", {16, " "}},
+      {".java", {16, " "}}, {".class", {16, " "}}, {".jar", {16, " "}}, {".war", {16, " "}},
+      {".js", {24, " "}}, {".mjs", {24, " "}}, {".cjs", {24, " "}},
+      {".ts", {24, " "}}, {".mts", {24, " "}}, {".cts", {24, " "}},
+      {".tsx", {24, " "}}, {".jsx", {24, " "}},
+      {".vue", {24, " "}}, {".svelte", {24, " "}}, {".astro", {24, "\U000F14DE "}},
+      {".php", {16, " "}}, {".phtml", {16, " "}}, {".php4", {16, " "}}, {".php5", {16, " "}},
+      {".rb", {16, " "}}, {".ru", {16, " "}}, {".gemspec", {16, " "}},
+      {".lua", {16, " "}}, {".luau", {16, " "}},
+      {".pl", {26, " "}}, {".pm", {26, " "}}, {".t", {26, " "}},
+      {".hs", {16, " "}}, {".lhs", {16, " "}},
+      {".scala", {16, " "}}, {".sc", {16, " "}},
+      {".clj", {16, " "}}, {".cljs", {16, " "}}, {".cljc", {16, " "}}, {".edn", {16, " "}},
+      {".r", {16, " "}}, {".rmd", {16, " "}},
+      {".jl", {16, " "}},
+      {".dart", {24, " "}}, {".swift", {16, " "}},
+      {".kt", {16, " "}}, {".kts", {16, " "}},
+      {".cs", {16, " "}}, {".csx", {16, " "}},
+      {".fs", {16, " "}}, {".fsi", {16, " "}}, {".fsx", {16, " "}},
+      {".sql", {25, " "}}, {".db", {25, " "}}, {".sqlite", {25, " "}},
+      {".sqlite3", {25, " "}}, {".db3", {25, " "}}, {".mdb", {25, " "}}, {".accdb", {25, " "}},
+      {".prisma", {25, " "}}, {".graphql", {24, "\U000F0877 "}}, {".gql", {24, "\U000F0877 "}},
+      {".proto", {16, " "}},
+      {".glsl", {16, "\U000F061A "}}, {".wgsl", {16, "\U000F061A "}}, {".hlsl", {16, "\U000F061A "}},
+      {".vert", {16, "\U000F061A "}}, {".frag", {16, "\U000F061A "}},
+      {".vim", {25, "\uE62B "}},
+      {".diff", {25, "\uF440 "}}, {".patch", {25, "\uF440 "}},
+
+      // Web, Styles & Scripts
+      {".html", {24, " "}}, {".htm", {24, " "}},
+      {".css", {24, " "}}, {".scss", {24, " "}}, {".sass", {24, " "}},
+      {".less", {24, " "}}, {".styl", {24, " "}},
+      {".sh", {26, " "}}, {".bash", {26, " "}}, {".zsh", {26, " "}},
+      {".fish", {26, " "}}, {".ksh", {26, " "}}, {".csh", {26, " "}},
+      {".tcsh", {26, " "}}, {".nu", {26, " "}}, {".command", {26, " "}},
+      {".ps1", {26, " "}}, {".psm1", {26, " "}}, {".bat", {26, " "}},
+      {".cmd", {26, " "}}, {".vbs", {26, " "}}, {".wsf", {26, " "}},
+
+      // Config, DevOps & Security Keys
+      {".json", {25, " "}}, {".json5", {25, " "}}, {".jsonc", {25, " "}},
+      {".yaml", {25, " "}}, {".yml", {25, " "}},
+      {".toml", {25, " "}}, {".ini", {25, " "}}, {".conf", {25, " "}},
+      {".cfg", {25, " "}}, {".prefs", {25, " "}}, {".properties", {25, " "}},
+      {".hl", {25, "\uF359 "}},
+      {".service", {25, " "}},
+      {".nix", {25, "\uF313 "}},
+      {".tf", {25, "\U000F1062 "}}, {".tfvars", {25, "\U000F1062 "}}, {".hcl", {25, "\U000F1062 "}},
+      {".xml", {25, "󰗀 "}}, {".xsd", {25, "󰗀 "}}, {".xsl", {25, "󰗀 "}}, {".gpx", {25, "󰗀 "}},
+      {".pem", {28, "\uF084 "}}, {".crt", {28, "\uF084 "}}, {".cer", {28, "\uF084 "}},
+      {".key", {28, "\uF084 "}}, {".pub", {28, "\uF084 "}}, {".asc", {28, "\uF084 "}},
+      {".gpg", {28, "\uF084 "}}, {".sig", {28, "\uF084 "}}, {".p12", {28, "\uF084 "}}, {".pfx", {28, "\uF084 "}},
+
+      // Documents, E-books, LaTeX, Subtitles, Graphics & 3D
+      {".md", {27, " "}}, {".markdown", {27, " "}},
+      {".txt", {27, "󰈙 "}}, {".text", {27, "󰈙 "}}, {".log", {27, "󰈙 "}},
+      {".rst", {27, "󰈙 "}}, {".adoc", {27, "󰈙 "}}, {".org", {27, "󰈙 "}},
+      {".tex", {27, "\uE69B "}}, {".bib", {27, "\uE69B "}}, {".typ", {27, "\uE69B "}},
+      {".pdf", {27, "󰈦 "}},
+      {".epub", {27, "\uF02D "}}, {".mobi", {27, "\uF02D "}}, {".azw3", {27, "\uF02D "}},
+      {".djvu", {27, "\uF02D "}}, {".cbz", {27, "\uF02D "}}, {".cbr", {27, "\uF02D "}},
+      {".doc", {27, "󰈬 "}}, {".docx", {27, "󰈬 "}}, {".odt", {27, "󰈬 "}}, {".rtf", {27, "󰈬 "}},
+      {".xls", {27, "󰈛 "}}, {".xlsx", {27, "󰈛 "}}, {".ods", {27, "󰈛 "}},
+      {".csv", {27, "󰈛 "}}, {".tsv", {27, "󰈛 "}},
+      {".ppt", {27, "󰈧 "}}, {".pptx", {27, "󰈧 "}}, {".odp", {27, "󰈧 "}},
+      {".srt", {27, "\U000F0A16 "}}, {".vtt", {27, "\U000F0A16 "}},
+      {".sub", {27, "\U000F0A16 "}}, {".ass", {27, "\U000F0A16 "}},
+      {".torrent", {28, "\U000F01DA "}},
+      {".svg", {5, "\U000F0721 "}},
+      {".psd", {5, " "}}, {".xcf", {5, " "}}, {".kra", {5, " "}}, {".fig", {5, " "}},
+      {".blend", {5, "\U000F01A7 "}}, {".obj", {5, "\U000F01A7 "}}, {".fbx", {5, "\U000F01A7 "}},
+      {".gltf", {5, "\U000F01A7 "}}, {".glb", {5, "\U000F01A7 "}}, {".stl", {5, "\U000F01A7 "}},
+  };
+  if (auto it = EXT_STYLES.find(lowerExt); it != EXT_STYLES.end())
+    return it->second;
+
+  if (VIDEO_EXTS.count(lowerExt))
     return {4, ICON_VIDEO};
-  if (IMAGE_EXTS.count(ext))
+  if (IMAGE_EXTS.count(lowerExt))
     return {5, ICON_IMAGE};
-  if (AUDIO_EXTS.count(ext))
+  if (AUDIO_EXTS.count(lowerExt))
     return {4, ICON_MUSIC};
-  if (FRONTEND_EXTS.count(ext))
+  if (FRONTEND_EXTS.count(lowerExt))
     return {24, ICON_FRONTEND};
-  if (CONFIG_EXTS.count(ext))
+  if (CONFIG_EXTS.count(lowerExt))
     return {25, ICON_CONFIG};
-  if (SCRIPTS_EXTS.count(ext))
+  if (SCRIPTS_EXTS.count(lowerExt))
     return {26, ICON_SCRIPT};
-  if (DOCUMENTATION_EXTS.count(ext))
+  if (DOCUMENTATION_EXTS.count(lowerExt))
     return {27, ICON_DOCS};
-  if (FONT_EXTS.count(ext))
+  if (FONT_EXTS.count(lowerExt))
     return {28, ICON_FONT};
-  if (CORE_EXTS.count(ext))
+  if (CORE_EXTS.count(lowerExt))
     return {16, ICON_CORE};
-  if (ARCHIVE_EXTS.count(ext))
+  if (ARCHIVE_EXTS.count(lowerExt))
     return {17, ICON_ZIP};
 
   return {2, ICON_FILE};
@@ -1527,45 +1575,86 @@ std::string getFileTypeDescription(const std::string& ext, bool isDir, bool isSy
   std::string e = ext;
   std::transform(e.begin(), e.end(), e.begin(), ::tolower);
 
-  // Documents & Data
-  if (e == ".pdf") return "PDF Document";
-  if (e == ".epub" || e == ".mobi") return "E-Book Document";
-  if (e == ".doc" || e == ".docx") return "Word Document";
-  if (e == ".xls" || e == ".xlsx" || e == ".csv" || e == ".tsv") return "Spreadsheet";
-  if (e == ".ppt" || e == ".pptx") return "Presentation";
-  if (e == ".md" || e == ".markdown") return "Markdown Document";
-  if (e == ".txt" || e == ".text") return "Plain Text Document";
-  if (e == ".log") return "Log File";
-  if (e == ".rtf" || e == ".odt" || e == ".ods") return "Document";
+  static const std::unordered_map<std::string, const char*> EXT_DESCRIPTIONS = {
+      // Android, Mobile & OS Packages / Installers / Images
+      {".apk", "Android Package"}, {".apks", "Android Split APK Set"},
+      {".apkm", "Android App Bundle (APKM)"}, {".xapk", "Android XAPK Package"},
+      {".aab", "Android App Bundle"}, {".obb", "Android OBB Data"},
+      {".ipa", "iOS App Archive"},
+      {".deb", "Debian Package"}, {".rpm", "RPM Package"},
+      {".appimage", "Linux AppImage"}, {".flatpak", "Flatpak Package"},
+      {".flatpakref", "Flatpak Reference"}, {".snap", "Snap Package"},
+      {".xbps", "XBPS Package"},
+      {".dmg", "macOS Disk Image"}, {".pkg", "macOS Installer Package"},
+      {".exe", "Windows Executable"}, {".msi", "Windows Installer"},
+      {".msix", "Windows MSIX Package"}, {".dll", "Dynamic Link Library"},
+      {".sys", "System Driver"}, {".so", "Shared Library"},
+      {".a", "Static Library"}, {".o", "Object File"},
+      {".bin", "Binary Image"}, {".elf", "ELF Binary"},
+      {".wasm", "WebAssembly Module"},
+      {".desktop", "Desktop Entry"},
+      {".iso", "ISO Disc Image"}, {".img", "Disk Image"},
+      {".qcow2", "QEMU Disk Image"}, {".vdi", "VirtualBox Disk Image"},
+      {".vmdk", "VMware Disk Image"}, {".ova", "Virtual Appliance"},
+      {".ovf", "Virtualization Descriptor"}, {".rom", "ROM Image"},
 
-  // Code & Development
-  if (e == ".c") return "C Source File";
-  if (e == ".h") return "C Header File";
-  if (e == ".cpp" || e == ".cc" || e == ".cxx") return "C++ Source File";
-  if (e == ".hpp" || e == ".hxx" || e == ".ixx") return "C++ Header File";
-  if (e == ".py" || e == ".pyw") return "Python Script";
-  if (e == ".ipynb") return "Jupyter Notebook";
-  if (e == ".rs") return "Rust Source File";
-  if (e == ".go") return "Go Source File";
-  if (e == ".java") return "Java Source File";
-  if (e == ".kt" || e == ".kts") return "Kotlin Source File";
-  if (e == ".js" || e == ".mjs") return "JavaScript File";
-  if (e == ".ts") return "TypeScript File";
-  if (e == ".jsx" || e == ".tsx") return "React Component";
-  if (e == ".html" || e == ".htm") return "HTML Document";
-  if (e == ".css" || e == ".scss" || e == ".sass" || e == ".less") return "Stylesheet";
-  if (e == ".json" || e == ".json5" || e == ".jsonc") return "JSON Data File";
-  if (e == ".yaml" || e == ".yml") return "YAML Configuration";
-  if (e == ".toml") return "TOML Configuration";
-  if (e == ".xml") return "XML Document";
-  if (e == ".sh" || e == ".bash" || e == ".zsh") return "Shell Script";
-  if (e == ".fish") return "Fish Script";
-  if (e == ".lua") return "Lua Script";
-  if (e == ".vim") return "Vim Script";
-  if (e == ".sql") return "SQL Database Script";
-  if (e == ".cmake") return "CMake Build Script";
-  if (e == ".dockerfile") return "Docker Configuration";
-  if (e == ".conf" || e == ".ini" || e == ".cfg") return "Configuration File";
+      // Documents, E-books & Media Text
+      {".pdf", "PDF Document"},
+      {".epub", "E-Book Document"}, {".mobi", "E-Book Document"},
+      {".azw3", "Kindle E-Book"}, {".djvu", "DjVu Document"},
+      {".cbz", "Comic Book Archive"}, {".cbr", "Comic Book Archive"},
+      {".doc", "Word Document"}, {".docx", "Word Document"},
+      {".xls", "Spreadsheet"}, {".xlsx", "Spreadsheet"},
+      {".csv", "Spreadsheet"}, {".tsv", "Spreadsheet"},
+      {".ppt", "Presentation"}, {".pptx", "Presentation"},
+      {".md", "Markdown Document"}, {".markdown", "Markdown Document"},
+      {".rst", "reStructuredText Document"}, {".adoc", "AsciiDoc Document"}, {".org", "Org Document"},
+      {".tex", "LaTeX Document"}, {".bib", "BibTeX Bibliography"}, {".typ", "Typst Document"},
+      {".txt", "Plain Text Document"}, {".text", "Plain Text Document"},
+      {".log", "Log File"},
+      {".rtf", "Document"}, {".odt", "Document"}, {".ods", "Document"},
+      {".srt", "Subtitle File"}, {".vtt", "WebVTT Subtitle"},
+      {".sub", "Subtitle File"}, {".ass", "ASS Subtitle"},
+      {".torrent", "BitTorrent File"},
+
+      // Code, Config & Security
+      {".c", "C Source File"}, {".h", "C Header File"},
+      {".cpp", "C++ Source File"}, {".cc", "C++ Source File"}, {".cxx", "C++ Source File"},
+      {".hpp", "C++ Header File"}, {".hxx", "C++ Header File"}, {".ixx", "C++ Header File"},
+      {".py", "Python Script"}, {".pyw", "Python Script"}, {".ipynb", "Jupyter Notebook"},
+      {".rs", "Rust Source File"}, {".zig", "Zig Source File"},
+      {".go", "Go Source File"}, {".java", "Java Source File"},
+      {".kt", "Kotlin Source File"}, {".kts", "Kotlin Source File"},
+      {".dart", "Dart Source File"}, {".swift", "Swift Source File"},
+      {".js", "JavaScript File"}, {".mjs", "JavaScript File"}, {".cjs", "JavaScript File"},
+      {".ts", "TypeScript File"}, {".mts", "TypeScript File"}, {".cts", "TypeScript File"},
+      {".jsx", "React Component"}, {".tsx", "React Component"},
+      {".vue", "Vue Component"}, {".svelte", "Svelte Component"}, {".astro", "Astro Component"},
+      {".html", "HTML Document"}, {".htm", "HTML Document"},
+      {".css", "Stylesheet"}, {".scss", "Stylesheet"}, {".sass", "Stylesheet"},
+      {".less", "Stylesheet"}, {".styl", "Stylesheet"},
+      {".svg", "SVG Vector Image"},
+      {".json", "JSON Data File"}, {".json5", "JSON Data File"}, {".jsonc", "JSON Data File"},
+      {".yaml", "YAML Configuration"}, {".yml", "YAML Configuration"},
+      {".toml", "TOML Configuration"}, {".xml", "XML Document"},
+      {".nix", "Nix Expression"},
+      {".tf", "Terraform Configuration"}, {".tfvars", "Terraform Variables"}, {".hcl", "HCL Configuration"},
+      {".proto", "Protocol Buffers Schema"},
+      {".graphql", "GraphQL Schema"}, {".gql", "GraphQL Query"},
+      {".prisma", "Prisma Schema"},
+      {".sh", "Shell Script"}, {".bash", "Shell Script"}, {".zsh", "Shell Script"},
+      {".fish", "Fish Script"}, {".nu", "Nushell Script"},
+      {".lua", "Lua Script"}, {".luau", "Luau Script"}, {".vim", "Vim Script"},
+      {".sql", "SQL Database Script"}, {".cmake", "CMake Build Script"},
+      {".dockerfile", "Docker Configuration"},
+      {".conf", "Configuration File"}, {".ini", "Configuration File"}, {".cfg", "Configuration File"},
+      {".hl", "Hyprlang Configuration"},
+      {".pem", "Certificate / Key"}, {".crt", "Certificate / Key"}, {".cer", "Certificate / Key"},
+      {".key", "Private Key"}, {".pub", "Public Key"}, {".gpg", "PGP Encrypted File"},
+      {".patch", "Patch File"}, {".diff", "Diff File"},
+  };
+  if (auto it = EXT_DESCRIPTIONS.find(e); it != EXT_DESCRIPTIONS.end())
+    return it->second;
 
   // Media
   if (IMAGE_EXTS.count(e)) {

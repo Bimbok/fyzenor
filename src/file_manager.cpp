@@ -732,29 +732,7 @@ bool FileManager::isCodeFile(const std::string& ext) {
 }
 
 const char* FileManager::getIcon(const FileEntry& f) {
-  if (f.is_directory)
-    return ICON_DIR;
-  if (VIDEO_EXTS.count(f.extension))
-    return ICON_VIDEO;
-  if (IMAGE_EXTS.count(f.extension))
-    return ICON_IMAGE;
-  if (AUDIO_EXTS.count(f.extension))
-    return ICON_MUSIC;
-  if (FRONTEND_EXTS.count(f.extension))
-    return ICON_FRONTEND;
-  if (CONFIG_EXTS.count(f.extension))
-    return ICON_CONFIG;
-  if (SCRIPTS_EXTS.count(f.extension))
-    return ICON_SCRIPT;
-  if (DOCUMENTATION_EXTS.count(f.extension))
-    return ICON_DOCS;
-  if (FONT_EXTS.count(f.extension))
-    return ICON_FONT;
-  if (CORE_EXTS.count(f.extension))
-    return ICON_CORE;
-  if (ARCHIVE_EXTS.count(f.extension))
-    return ICON_ZIP;
-  return ICON_FILE;
+  return getFileStyle(f.name, f.extension, f.is_directory, f.is_empty_directory).icon;
 }
 
 void FileManager::sortList(std::vector<FileEntry>& list) {

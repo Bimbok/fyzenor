@@ -217,6 +217,73 @@ static void testShellInitScripts() {
   TEST_CHECK(!getPreferredEditor().empty());
 }
 
+static void testNerdFontIconsAndDescriptions() {
+  // Android packages & case-insensitive extension matching
+  auto apk = getFileStyle("app-release.apk", ".apk", false, false);
+  auto apks = getFileStyle("bundle.apks", ".apks", false, false);
+  auto apkm = getFileStyle("mod.apkm", ".apkm", false, false);
+  auto xapk = getFileStyle("game.xapk", ".xapk", false, false);
+  auto apkUpper = getFileStyle("APP.APK", ".APK", false, false);
+  TEST_CHECK(std::string(apk.icon) == "\uE70E " && apk.pair == 17);
+  TEST_CHECK(std::string(apks.icon) == apk.icon);
+  TEST_CHECK(std::string(apkm.icon) == apk.icon);
+  TEST_CHECK(std::string(xapk.icon) == apk.icon);
+  TEST_CHECK(std::string(apkUpper.icon) == apk.icon);
+
+  TEST_CHECK(getFileTypeDescription(".apk", false, false) == "Android Package");
+  TEST_CHECK(getFileTypeDescription(".apks", false, false) == "Android Split APK Set");
+  TEST_CHECK(getFileTypeDescription(".apkm", false, false) == "Android App Bundle (APKM)");
+  TEST_CHECK(getFileTypeDescription(".xapk", false, false) == "Android XAPK Package");
+
+  // OS packages, disk images, modern configs, e-books & special binaries
+  TEST_CHECK(std::string(getFileStyle("pkg.deb", ".deb", false, false).icon) == "\uE77D ");
+  TEST_CHECK(std::string(getFileStyle("pkg.rpm", ".rpm", false, false).icon) == "\uE7BB ");
+  TEST_CHECK(std::string(getFileStyle("tool.AppImage", ".AppImage", false, false).icon) == "\U000F03D7 ");
+  TEST_CHECK(std::string(getFileStyle("arch.iso", ".iso", false, false).icon) == "\U000F05EE ");
+  TEST_CHECK(std::string(getFileStyle("ARCH.ISO", ".ISO", false, false).icon) == "\U000F05EE ");
+  TEST_CHECK(std::string(getFileStyle("setup.exe", ".exe", false, false).icon) == "\U000F05B3 ");
+  TEST_CHECK(std::string(getFileStyle("app.dmg", ".dmg", false, false).icon) == "\U000F0035 ");
+  TEST_CHECK(std::string(getFileStyle("book.epub", ".epub", false, false).icon) == "\uF02D ");
+  TEST_CHECK(std::string(getFileStyle("mod.wasm", ".wasm", false, false).icon) == "\uE6A1 ");
+  TEST_CHECK(std::string(getFileStyle("icon.svg", ".svg", false, false).icon) == "\U000F0721 ");
+  TEST_CHECK(std::string(getFileStyle("pkg-1.0.pkg.tar.zst", ".zst", false, false).icon) == "\uF303 ");
+
+  TEST_CHECK(getFileTypeDescription(".deb", false, false) == "Debian Package");
+  TEST_CHECK(getFileTypeDescription(".rpm", false, false) == "RPM Package");
+  TEST_CHECK(getFileTypeDescription(".iso", false, false) == "ISO Disc Image");
+  TEST_CHECK(getFileTypeDescription(".nix", false, false) == "Nix Expression");
+  TEST_CHECK(getFileTypeDescription(".wasm", false, false) == "WebAssembly Module");
+
+  // Special filenames & directories
+  TEST_CHECK(std::string(getFileStyle("flake.nix", ".nix", false, false).icon) == "\uF313 ");
+  TEST_CHECK(std::string(getFileStyle("Cargo.toml", ".toml", false, false).icon) == " ");
+  TEST_CHECK(std::string(getFileStyle("PKGBUILD", "", false, false).icon) == "\uF303 ");
+  TEST_CHECK(std::string(getFileStyle("android", "", true, false).icon) == "\U000F0032 ");
+  TEST_CHECK(std::string(getFileStyle("node_modules", "", true, false).icon) == " ");
+  TEST_CHECK(std::string(getFileStyle("screenshots", "", true, false).icon) == "\U000F0379 ");
+  TEST_CHECK(std::string(getFileStyle("plugins", "", true, false).icon) == "\U000F0431 ");
+
+  // Hyprland directories & config files (nf-linux-hyprland U+F359)
+  TEST_CHECK(std::string(getFileStyle("hypr", "", true, false).icon) == "\uF359 ");
+  TEST_CHECK(std::string(getFileStyle("hyprland", "", true, false).icon) == "\uF359 ");
+  TEST_CHECK(std::string(getFileStyle("hyprland.conf", ".conf", false, false).icon) == "\uF359 ");
+  TEST_CHECK(std::string(getFileStyle("hyprlock.conf", ".conf", false, false).icon) == "\uF359 ");
+  TEST_CHECK(std::string(getFileStyle("hypridle.conf", ".conf", false, false).icon) == "\uF359 ");
+  TEST_CHECK(std::string(getFileStyle("hyprpaper.conf", ".conf", false, false).icon) == "\uF359 ");
+  TEST_CHECK(std::string(getFileStyle("hyprcustom.conf", ".conf", false, false).icon) == "\uF359 ");
+  TEST_CHECK(std::string(getFileStyle("rules.hl", ".hl", false, false).icon) == "\uF359 ");
+  TEST_CHECK(getFileTypeDescription(".hl", false, false) == "Hyprlang Configuration");
+
+  // Discord & client mod directories (nf-md-discord U+F066F)
+  TEST_CHECK(std::string(getFileStyle("discord", "", true, false).icon) == "\U000F066F ");
+  TEST_CHECK(std::string(getFileStyle("Vencord", "", true, false).icon) == "\U000F066F ");
+  TEST_CHECK(std::string(getFileStyle("vesktop", "", true, false).icon) == "\U000F066F ");
+
+  // Generic archive fallback still works for extended archive types like .zst
+  TEST_CHECK(ARCHIVE_EXTS.count(".zst") == 1);
+  TEST_CHECK(ARCHIVE_EXTS.count(".lz4") == 1);
+}
+
 int main() {
   testUtf8AndTruncation();
   testShellEscapeAndFuzzyAndUrl();
@@ -224,6 +291,7 @@ int main() {
   testImageHeaderParsing();
   testCacheAndTrashPathsAndGridLayout();
   testShellInitScripts();
+  testNerdFontIconsAndDescriptions();
   std::cout << "All fyzenor unit tests passed!" << std::endl;
   return 0;
 }

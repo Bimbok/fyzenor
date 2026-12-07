@@ -499,6 +499,11 @@ void FileManager::drawPinned() {
   if (!winPinned)
     return;
   werase(winPinned);
+  if (getmaxy(winPinned) < 3 || getmaxx(winPinned) < 6) {
+    drawRoundedBox(winPinned);
+    wnoutrefresh(winPinned);
+    return;
+  }
   if (focusPinned)
     wattron(winPinned, COLOR_PAIR(18) | A_BOLD);
   else
@@ -508,7 +513,7 @@ void FileManager::drawPinned() {
   wattroff(winPinned, COLOR_PAIR(15));
 
   wattron(winPinned, A_BOLD | COLOR_PAIR(4));
-  mvwprintw(winPinned, 0, 2, " 󰐃 Pinned ");
+  mvwprintw(winPinned, 0, 2, getmaxx(winPinned) < 16 ? " Pinned " : " 󰐃 Pinned ");
   wattroff(winPinned, A_BOLD | COLOR_PAIR(4));
 
   for (size_t i = 0; i < pinnedPaths.size() && i < (size_t)getmaxy(winPinned) - 2; ++i) {
@@ -516,11 +521,9 @@ void FileManager::drawPinned() {
     std::string name = pinnedPaths[i].filename().string();
     if (name.empty())
       name = pinnedPaths[i].string();
-    int limit = getmaxx(winPinned) - 8;
-    if (limit < 1)
-      limit = 1;
-    if (name.length() > (size_t)limit) {
-      name = utf8_safe_truncate(name, limit);
+    int maxCols = std::max(4, getmaxx(winPinned) - 8);
+    if (utf8_length(name) > (size_t)maxCols) {
+      name = utf8_safe_truncate(name, std::max(1, maxCols - 3));
     }
 
     if (focusPinned && i == pinnedIndex) {
@@ -547,7 +550,7 @@ void FileManager::drawParent() {
   if (!winParent)
     return;
   werase(winParent);
-  if (parentFiles.empty()) {
+  if (parentFiles.empty() || getmaxy(winParent) < 3 || getmaxx(winParent) < 6) {
     wnoutrefresh(winParent);
     return;
   }
@@ -582,11 +585,9 @@ void FileManager::drawParent() {
     int finalPair = getFinalPair(style.pair, false, isCurrent);
 
     std::string display = file.name;
-    if (display.length() > (size_t)getmaxx(winParent) - 8) {
-      int limit = getmaxx(winParent) - 11;
-      if (limit < 1)
-        limit = 1;
-      display = utf8_safe_truncate(display, limit);
+    int maxParentCols = std::max(4, getmaxx(winParent) - 8);
+    if (utf8_length(display) > (size_t)maxParentCols) {
+      display = utf8_safe_truncate(display, std::max(1, maxParentCols - 3));
     }
 
     if (isCurrent) {
@@ -621,15 +622,19 @@ void FileManager::drawTabs() {
   // Prepare tab displays and widths
   std::vector<std::string> tabDisplays;
   std::vector<int> tabWidths;
+  int maxTabNameCols = std::max(4, width - 16);
   for (size_t i = 0; i < tabs.size(); ++i) {
     std::string tabNumStr = (i == 9) ? "0" : std::to_string(i + 1);
     std::string tabName = tabs[i].currentPath.filename().string();
     if (tabName.empty()) {
       tabName = "/";
     }
+    if (utf8_length(tabName) > (size_t)maxTabNameCols) {
+      tabName = utf8_safe_truncate(tabName, std::max(1, maxTabNameCols - 3));
+    }
     std::string disp = " " + tabNumStr + " " + tabName + " ";
     tabDisplays.push_back(disp);
-    tabWidths.push_back(disp.length() + 4);
+    tabWidths.push_back((int)utf8_length(disp) + 4);
   }
 
   // Determine visible range [startTab, endTab] around activeTabIndex
@@ -890,56 +895,67 @@ void FileManager::drawPane(WINDOW* win, const fs::path& panePath, const std::vec
       sz = file.modified_time_str;
     }
 
+    int winW = getmaxx(win);
     int rightBlockWidth = 0;
     int barWidth = 0;
     int filledBlocks = 0;
     double pct = 0.0;
     std::string pctStr = "";
+    bool showRightBlock = (winW >= 30);
+    bool showPct = (winW >= 38);
 
-    if (paneIsDiskUsageMode) {
-      int winW = getmaxx(win);
-      if (winW >= 68)
-        barWidth = 12;
-      else if (winW >= 54)
-        barWidth = 8;
-      else if (winW >= 44)
-        barWidth = 5;
-      else
-        barWidth = 0;
+    if (showRightBlock) {
+      if (paneIsDiskUsageMode) {
+        if (winW >= 68)
+          barWidth = 12;
+        else if (winW >= 54)
+          barWidth = 8;
+        else if (winW >= 44)
+          barWidth = 5;
+        else
+          barWidth = 0;
 
-      if (totalDirSize > 0 && curSize > 0 && !isCalc) {
-        pct = ((double)curSize / (double)totalDirSize) * 100.0;
-      }
-      char pctBuf[16];
-      if (isCalc) {
-        snprintf(pctBuf, sizeof(pctBuf), "  ... ");
-      } else {
-        snprintf(pctBuf, sizeof(pctBuf), "%5.1f%%", pct);
-      }
-      pctStr = pctBuf;
-
-      if (barWidth > 0) {
-        if (maxItemSize > 0 && curSize > 0 && !isCalc) {
-          double ratio = (double)curSize / (double)maxItemSize;
-          filledBlocks = (int)(ratio * barWidth + 0.5);
-          if (filledBlocks > barWidth)
-            filledBlocks = barWidth;
-          if (filledBlocks == 0 && curSize > 0)
-            filledBlocks = 1;
-        } else {
-          filledBlocks = 0;
+        if (totalDirSize > 0 && curSize > 0 && !isCalc) {
+          pct = ((double)curSize / (double)totalDirSize) * 100.0;
         }
-        rightBlockWidth = (barWidth + 2) + 1 + 6 + 1 + std::max((int)sz.length(), 8);
+        char pctBuf[16];
+        if (isCalc) {
+          snprintf(pctBuf, sizeof(pctBuf), "  ... ");
+        } else {
+          snprintf(pctBuf, sizeof(pctBuf), "%5.1f%%", pct);
+        }
+        pctStr = pctBuf;
+
+        if (barWidth > 0) {
+          if (maxItemSize > 0 && curSize > 0 && !isCalc) {
+            double ratio = (double)curSize / (double)maxItemSize;
+            filledBlocks = (int)(ratio * barWidth + 0.5);
+            if (filledBlocks > barWidth)
+              filledBlocks = barWidth;
+            if (filledBlocks == 0 && curSize > 0)
+              filledBlocks = 1;
+          } else {
+            filledBlocks = 0;
+          }
+          rightBlockWidth = (barWidth + 2) + 1 + 6 + 1 + std::max((int)sz.length(), 8);
+        } else if (showPct) {
+          rightBlockWidth = 6 + 1 + std::max((int)sz.length(), 8);
+        } else {
+          rightBlockWidth = std::max((int)sz.length(), 8);
+        }
       } else {
-        rightBlockWidth = 6 + 1 + std::max((int)sz.length(), 8);
+        rightBlockWidth = (int)utf8_length(sz);
       }
-    } else {
-      rightBlockWidth = (int)sz.length();
     }
 
-    int availWidth = getmaxx(win) - rightBlockWidth - 11;
-    if (availWidth < 10)
-      availWidth = 10;
+    int availWidth = showRightBlock ? (winW - rightBlockWidth - 12) : (winW - 9);
+    if (showRightBlock && availWidth < 6) {
+      showRightBlock = false;
+      rightBlockWidth = 0;
+      availWidth = winW - 9;
+    }
+    if (availWidth < 4)
+      availWidth = 4;
 
     std::string fullDisplay = dirPart + filePart;
     std::string symDisplay = "";
@@ -1064,71 +1080,75 @@ void FileManager::drawPane(WINDOW* win, const fs::path& panePath, const std::vec
     }
 
     // Explicitly clear the gap between filename/symlink and the date/size string
-    int dateStart = getmaxx(win) - rightBlockWidth - 2;
+    int dateStart = showRightBlock ? (winW - rightBlockWidth - 2) : (winW - 1);
     int curY, curX;
     getyx(win, curY, curX);
     for (int k = curX; k < dateStart; ++k) {
       waddch(win, ' ');
     }
-    wmove(win, curY, dateStart);
 
-    if (paneIsDiskUsageMode) {
-      if (barWidth > 0) {
-        if (!isSelected)
+    if (showRightBlock && curX < dateStart) {
+      wmove(win, curY, dateStart);
+      if (paneIsDiskUsageMode) {
+        if (barWidth > 0) {
+          if (!isSelected)
+            wattron(win, A_DIM);
+          waddstr(win, "[");
+          if (!isSelected)
+            wattroff(win, A_DIM);
+
+          int barPair = 6;
+          if (pct >= 50.0)
+            barPair = 3;
+          else if (pct >= 20.0)
+            barPair = 18;
+          else if (pct >= 5.0)
+            barPair = 6;
+
+          if (!isSelected) {
+            wattron(win, COLOR_PAIR(barPair) | (pct >= 20.0 ? A_BOLD : A_NORMAL));
+          }
+          for (int b = 0; b < filledBlocks; ++b) {
+            waddstr(win, "█");
+          }
+          if (!isSelected) {
+            wattroff(win, COLOR_PAIR(barPair) | (pct >= 20.0 ? A_BOLD : A_NORMAL));
+          }
+
+          if (!isSelected)
+            wattron(win, A_DIM);
+          for (int b = filledBlocks; b < barWidth; ++b) {
+            waddstr(win, "░");
+          }
+          waddstr(win, "] ");
+          if (!isSelected)
+            wattroff(win, A_DIM);
+        }
+
+        if (barWidth > 0 || showPct) {
+          if (!isSelected) {
+            int pctPair = (pct >= 50.0) ? 3 : (pct >= 20.0 ? 18 : 6);
+            wattron(win, COLOR_PAIR(pctPair) | (pct >= 20.0 ? A_BOLD : A_NORMAL));
+          }
+          wprintw(win, "%s ", pctStr.c_str());
+          if (!isSelected) {
+            wattroff(win, COLOR_PAIR(3) | COLOR_PAIR(18) | COLOR_PAIR(6) | A_BOLD);
+          }
+        }
+
+        int pad = 8 - (int)sz.length();
+        for (int p = 0; p < pad; ++p)
+          waddch(win, ' ');
+        if (!isSelected && isCalc) {
           wattron(win, A_DIM);
-        waddstr(win, "[");
-        if (!isSelected)
+        }
+        wprintw(win, "%s", sz.c_str());
+        if (!isSelected && isCalc) {
           wattroff(win, A_DIM);
-
-        int barPair = 6;
-        if (pct >= 50.0)
-          barPair = 3;
-        else if (pct >= 20.0)
-          barPair = 18;
-        else if (pct >= 5.0)
-          barPair = 6;
-
-        if (!isSelected) {
-          wattron(win, COLOR_PAIR(barPair) | (pct >= 20.0 ? A_BOLD : A_NORMAL));
         }
-        for (int b = 0; b < filledBlocks; ++b) {
-          waddstr(win, "█");
-        }
-        if (!isSelected) {
-          wattroff(win, COLOR_PAIR(barPair) | (pct >= 20.0 ? A_BOLD : A_NORMAL));
-        }
-
-        if (!isSelected)
-          wattron(win, A_DIM);
-        for (int b = filledBlocks; b < barWidth; ++b) {
-          waddstr(win, "░");
-        }
-        waddstr(win, "] ");
-        if (!isSelected)
-          wattroff(win, A_DIM);
+      } else {
+        wprintw(win, "%s", sz.c_str());
       }
-
-      if (!isSelected) {
-        int pctPair = (pct >= 50.0) ? 3 : (pct >= 20.0 ? 18 : 6);
-        wattron(win, COLOR_PAIR(pctPair) | (pct >= 20.0 ? A_BOLD : A_NORMAL));
-      }
-      wprintw(win, "%s ", pctStr.c_str());
-      if (!isSelected) {
-        wattroff(win, COLOR_PAIR(3) | COLOR_PAIR(18) | COLOR_PAIR(6) | A_BOLD);
-      }
-
-      int pad = 8 - (int)sz.length();
-      for (int p = 0; p < pad; ++p)
-        waddch(win, ' ');
-      if (!isSelected && isCalc) {
-        wattron(win, A_DIM);
-      }
-      wprintw(win, "%s", sz.c_str());
-      if (!isSelected && isCalc) {
-        wattroff(win, A_DIM);
-      }
-    } else {
-      wprintw(win, "%s", sz.c_str());
     }
 
     if (isDimmed) {

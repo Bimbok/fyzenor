@@ -713,7 +713,11 @@ void FileManager::jumpToPin() {
     }
     changeDirectory(target, true);
     reloadAll();
+    bool wasCompact = (width < 95);
     focusPinned = false;
+    if (wasCompact) {
+      updateLayout();
+    }
     setStatus("Jumped to pin");
   }
 }
@@ -889,43 +893,20 @@ void FileManager::adjustLeftPane() {
   if (hideParent && hidePinned)
     return;
 
-  int w1 = static_cast<int>(width * configParentWidth);
+  int splitOff = dualPaneSplitOffset;
+  LayoutPlan lp =
+      computeLayoutPlan(width, height, false, viewMode == ViewMode::VIEW_GRID, hidePinned,
+                        hideParent, hidePreview, focusPinned, !parentFiles.empty(), splitOff,
+                        configParentWidth, configCurrentWidth, activeTabIndex, leftTabIndex);
 
-  if (hidePinned) {
-    if (winParent) {
-      wresize(winParent, height - 2, w1);
-      mvwin(winParent, 1, 0);
-    }
-    return;
+  if (lp.showPinned && winPinned && lp.hPinned > 0 && lp.wPinned > 0) {
+    wresize(winPinned, lp.hPinned, lp.wPinned);
+    mvwin(winPinned, lp.yPinned, 0);
   }
-
-  if (hideParent) {
-    if (winPinned) {
-      wresize(winPinned, height - 2, w1);
-      mvwin(winPinned, 1, 0);
-    }
-    return;
+  if (lp.showParent && winParent && lp.hParent > 0 && lp.wParent > 0) {
+    wresize(winParent, lp.hParent, lp.wParent);
+    mvwin(winParent, lp.yParent, 0);
   }
-
-  if (!winPinned || !winParent)
-    return;
-
-  int hPinned = 0;
-  int hParent = 0;
-
-  if (parentFiles.empty()) {
-    hPinned = height - 2;
-    hParent = 1;
-  } else {
-    hPinned = (height - 2) / 3;
-    hParent = (height - 2) - hPinned;
-  }
-
-  wresize(winPinned, hPinned, w1);
-  mvwin(winPinned, 1, 0);
-
-  wresize(winParent, hParent, w1);
-  mvwin(winParent, parentFiles.empty() ? height - 1 : 1 + hPinned, 0);
 }
 
 void FileManager::loadParent() {
@@ -977,51 +958,164 @@ void FileManager::resumeTerminal() {
   timeout(50);
 }
 
+FileManager::LayoutPlan FileManager::computeLayoutPlan(
+    int termW, int termH, bool dualPane, bool isGrid, bool hidePinnedOpt, bool hideParentOpt,
+    bool hidePreviewOpt, bool focusPinnedOpt, bool hasParentFiles, int& dualSplitOffset,
+    double parentRatio, double currentRatio, size_t activeTabIdx, size_t leftTabIdx) {
+  LayoutPlan lp;
+  lp.termH = std::max(4, termH);
+  lp.termW = std::max(12, termW);
+  lp.paneH = std::max(1, lp.termH - 2);
+  lp.dualPane = dualPane;
+
+  if (dualPane) {
+    // Collapse dual-pane to active pane when too narrow for two legible columns
+    if (lp.termW < 40) {
+      bool leftActive = (activeTabIdx == leftTabIdx);
+      lp.showCurrent = leftActive;
+      lp.showPreview = !leftActive;
+      lp.wCurrent = leftActive ? lp.termW : 0;
+      lp.xCurrent = 0;
+      lp.wPreview = leftActive ? 0 : lp.termW;
+      lp.xPreview = 0;
+      return lp;
+    }
+    int minCols = std::min(20, lp.termW / 2);
+    int w1 = lp.termW / 2 + dualSplitOffset;
+    if (w1 < minCols) {
+      w1 = minCols;
+      dualSplitOffset = w1 - lp.termW / 2;
+    }
+    if (w1 > lp.termW - minCols) {
+      w1 = lp.termW - minCols;
+      dualSplitOffset = w1 - lp.termW / 2;
+    }
+    lp.showCurrent = true;
+    lp.showPreview = true;
+    lp.wCurrent = std::max(1, w1);
+    lp.xCurrent = 0;
+    lp.wPreview = std::max(1, lp.termW - lp.wCurrent);
+    lp.xPreview = std::min(lp.wCurrent, lp.termW - 1);
+    return lp;
+  }
+
+  // Responsive breakpoints for small terminals without overriding user preferences
+  bool effHidePinned = hidePinnedOpt;
+  bool effHideParent = hideParentOpt;
+  bool effHidePreview = hidePreviewOpt || isGrid;
+
+  if (lp.termW < 58) {
+    // Ultra-compact: single focused pane gets full width
+    if (focusPinnedOpt && !hidePinnedOpt) {
+      lp.showPinned = true;
+      lp.wPinned = lp.termW;
+      lp.hPinned = lp.paneH;
+      lp.yPinned = 1;
+      lp.showCurrent = false;
+      lp.showParent = false;
+      lp.showPreview = false;
+      return lp;
+    }
+    effHidePinned = true;
+    effHideParent = true;
+    effHidePreview = true;
+  } else if (lp.termW < 95) {
+    // Compact 2-pane mode: hide sidebar unless user tabbed into Pinned
+    if (focusPinnedOpt && !hidePinnedOpt) {
+      effHideParent = true;
+      effHidePreview = true;
+    } else {
+      effHidePinned = true;
+      effHideParent = true;
+    }
+  }
+
+  int wLeft = 0;
+  if (!effHidePinned || !effHideParent) {
+    int desiredLeft = static_cast<int>(lp.termW * parentRatio);
+    int minLeft = (lp.termW >= 95) ? 18 : 20;
+    wLeft = std::clamp(std::max(minLeft, desiredLeft), 1, lp.termW - 20);
+  }
+
+  int wPreview = 0;
+  if (!effHidePreview) {
+    if (effHidePinned && effHideParent) {
+      // Compact 2-pane mode (~52% current / ~48% preview)
+      wPreview = std::max(16, (lp.termW * 48) / 100);
+    } else {
+      wPreview = std::max(0, lp.termW - wLeft - static_cast<int>(lp.termW * currentRatio));
+    }
+  }
+
+  int wCurrent = lp.termW - wLeft - wPreview;
+  int minCurrent = (lp.termW >= 40) ? 24 : 1;
+  if (wCurrent < minCurrent) {
+    int deficit = minCurrent - wCurrent;
+    int takePreview = std::min(wPreview, deficit);
+    wPreview -= takePreview;
+    deficit -= takePreview;
+    int takeLeft = std::min(wLeft, deficit);
+    wLeft -= takeLeft;
+    wCurrent = std::max(1, lp.termW - wLeft - wPreview);
+  }
+
+  if (wLeft > 0 && (!effHidePinned || !effHideParent)) {
+    if (effHidePinned) {
+      lp.showParent = true;
+      lp.wParent = wLeft;
+      lp.hParent = lp.paneH;
+      lp.yParent = 1;
+    } else if (effHideParent || lp.paneH < 7) {
+      lp.showPinned = true;
+      lp.wPinned = wLeft;
+      lp.hPinned = lp.paneH;
+      lp.yPinned = 1;
+    } else if (!hasParentFiles) {
+      lp.showPinned = true;
+      lp.wPinned = wLeft;
+      lp.hPinned = lp.paneH;
+      lp.yPinned = 1;
+      lp.showParent = true;
+      lp.wParent = wLeft;
+      lp.hParent = 1;
+      lp.yParent = std::max(1, lp.termH - 1);
+    } else {
+      lp.showPinned = true;
+      lp.showParent = true;
+      lp.wPinned = wLeft;
+      lp.wParent = wLeft;
+      lp.hPinned = std::max(3, lp.paneH / 3);
+      lp.hParent = std::max(3, lp.paneH - lp.hPinned);
+      if (lp.hPinned + lp.hParent > lp.paneH) {
+        lp.hPinned = std::max(1, lp.paneH - lp.hParent);
+      }
+      lp.yPinned = 1;
+      lp.yParent = 1 + lp.hPinned;
+    }
+  }
+
+  lp.showCurrent = (wCurrent > 0);
+  lp.wCurrent = wCurrent;
+  lp.xCurrent = wLeft;
+  lp.showPreview = (wPreview > 0);
+  lp.wPreview = wPreview;
+  lp.xPreview = wLeft + wCurrent;
+  return lp;
+}
+
 void FileManager::updateLayout() {
   endwin();
   refresh();
   clear();
   getmaxyx(stdscr, height, width);
 
-  if (isDualPaneMode) {
-    int w1 = width / 2 + dualPaneSplitOffset;
-    int minCols = 20;
-    if (w1 < minCols) {
-      w1 = minCols;
-      dualPaneSplitOffset = w1 - width / 2;
-    }
-    int w2 = width - w1;
-    if (w2 < minCols) {
-      w2 = minCols;
-      w1 = width - w2;
-      dualPaneSplitOffset = w1 - width / 2;
-    }
+  LayoutPlan lp = computeLayoutPlan(
+      width, height, isDualPaneMode, viewMode == ViewMode::VIEW_GRID, hidePinned, hideParent,
+      hidePreview, focusPinned, !parentFiles.empty(), dualPaneSplitOffset, configParentWidth,
+      configCurrentWidth, activeTabIndex, leftTabIndex);
 
-    if (winPinned) {
-      delwin(winPinned);
-      winPinned = nullptr;
-    }
-    if (winParent) {
-      delwin(winParent);
-      winParent = nullptr;
-    }
-    if (winCurrent)
-      delwin(winCurrent);
-    if (winPreview)
-      delwin(winPreview);
-
-    winCurrent = newwin(height - 2, w1, 1, 0);
-    winPreview = newwin(height - 2, w2, 1, w1);
-
-    refresh();
-    return;
-  }
-
-  int w1 = (hideParent && hidePinned) ? 0 : static_cast<int>(width * configParentWidth);
-  int w3 = (viewMode == ViewMode::VIEW_GRID || hidePreview) ? 0 : (width - w1 - static_cast<int>(width * configCurrentWidth));
-  if (w3 < 0)
-    w3 = 0;
-  int w2 = width - w1 - w3;
+  height = lp.termH;
+  width = lp.termW;
 
   if (winPinned) {
     delwin(winPinned);
@@ -1040,38 +1134,17 @@ void FileManager::updateLayout() {
     winPreview = nullptr;
   }
 
-  int hPinned = 0;
-  int hParent = 0;
-  if (!hideParent || !hidePinned) {
-    if (hidePinned) {
-      hPinned = 0;
-      hParent = height - 2;
-    } else if (hideParent) {
-      hPinned = height - 2;
-      hParent = 0;
-    } else {
-      if (parentFiles.empty()) {
-        hPinned = height - 2;
-        hParent = 1;
-      } else {
-        hPinned = (height - 2) / 3;
-        hParent = (height - 2) - hPinned;
-      }
-    }
-
-    if (!hidePinned) {
-      winPinned = newwin(hPinned, w1, 1, 0);
-    }
-    if (!hideParent) {
-      winParent = newwin(hParent, w1,
-                         hidePinned ? 1 : (parentFiles.empty() ? height - 1 : 1 + hPinned), 0);
-    }
+  if (lp.showPinned && lp.wPinned > 0 && lp.hPinned > 0) {
+    winPinned = newwin(lp.hPinned, lp.wPinned, lp.yPinned, 0);
   }
-
-  winCurrent = newwin(height - 2, w2, 1, w1);
-
-  if (!hidePreview && viewMode != ViewMode::VIEW_GRID) {
-    winPreview = newwin(height - 2, w3, 1, w1 + w2);
+  if (lp.showParent && lp.wParent > 0 && lp.hParent > 0) {
+    winParent = newwin(lp.hParent, lp.wParent, lp.yParent, 0);
+  }
+  if (lp.showCurrent && lp.wCurrent > 0) {
+    winCurrent = newwin(lp.paneH, lp.wCurrent, 1, lp.xCurrent);
+  }
+  if (lp.showPreview && lp.wPreview > 0) {
+    winPreview = newwin(lp.paneH, lp.wPreview, 1, lp.xPreview);
   }
 
   refresh();

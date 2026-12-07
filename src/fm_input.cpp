@@ -313,34 +313,33 @@ void FileManager::run() {
       clrtoeol();
 
       attron(COLOR_PAIR(6) | A_BOLD);
-      printw(" Fyzenor ");
+      printw(width < 55 ? " Fz " : " Fyzenor ");
       attroff(COLOR_PAIR(6) | A_BOLD);
 
-      if (viewMode == ViewMode::VIEW_GRID) {
+      if (viewMode == ViewMode::VIEW_GRID && width >= 44) {
         attron(COLOR_PAIR(5) | A_BOLD);
-        printw(" [󰕰 GRID] ");
+        printw(width < 65 ? " [GRID] " : " [󰕰 GRID] ");
         attroff(COLOR_PAIR(5) | A_BOLD);
       }
 
-      if (isDiskUsageMode) {
+      if (isDiskUsageMode && width >= 44) {
         attron(COLOR_PAIR(3) | A_BOLD);
-        printw(" [󰈐 DISK USAGE] ");
+        printw(width < 65 ? " [DU] " : " [󰈐 DISK USAGE] ");
         attroff(COLOR_PAIR(3) | A_BOLD);
       }
 
-      if (!multiSelection.empty()) {
+      if (!multiSelection.empty() && width >= 40) {
         attron(COLOR_PAIR(9) | A_BOLD);
-        printw(" [%zu selected] ", multiSelection.size());
+        printw(width < 60 ? " [%zu] " : " [%zu selected] ", multiSelection.size());
         attroff(COLOR_PAIR(9) | A_BOLD);
       }
 
       attron(A_DIM);
       std::string pathStr = isTrashMode ? "trash://" : currentPath.string();
-      int maxPathW = width - 35;
-      if (maxPathW < 10)
-        maxPathW = 10;
-      if ((int)pathStr.length() > maxPathW) {
-        pathStr = utf8_safe_truncate_left(pathStr, maxPathW - 3);
+      int usedX = getcurx(stdscr);
+      int maxPathW = std::max(6, width - usedX - 4);
+      if ((int)utf8_length(pathStr) > maxPathW) {
+        pathStr = utf8_safe_truncate_left(pathStr, std::max(1, maxPathW - 3));
       }
       printw(" %s", pathStr.c_str());
       attroff(A_DIM);
@@ -850,6 +849,10 @@ void FileManager::run() {
         focusLeftPane = (activeTabIndex == leftTabIndex);
       } else if (!hidePinned) {
         focusPinned = !focusPinned;
+        if (width < 95) {
+          clearDirectRender();
+          updateLayout();
+        }
       } else {
         toggleSelection(true);
       }

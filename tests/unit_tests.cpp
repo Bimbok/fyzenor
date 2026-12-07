@@ -158,6 +158,40 @@ static void testCacheAndTrashPathsAndGridLayout() {
     TEST_CHECK(tiny.visibleRows >= 1);
     TEST_CHECK(tiny.cardW >= 1);
   }
+
+  // Responsive LayoutPlan breakpoints
+  int splitOff = 0;
+  auto wide = FileManager::computeLayoutPlan(140, 40, false, false, false, false, false, false,
+                                             true, splitOff, 0.18, 0.32);
+  TEST_CHECK(wide.showPinned && wide.showParent && wide.showCurrent && wide.showPreview);
+  TEST_CHECK(wide.wPinned >= 18);
+  TEST_CHECK(wide.wPinned + wide.wCurrent + wide.wPreview == 140);
+
+  auto compact = FileManager::computeLayoutPlan(80, 22, false, false, false, false, false, false,
+                                                true, splitOff, 0.18, 0.32);
+  TEST_CHECK(!compact.showPinned && !compact.showParent);
+  TEST_CHECK(compact.showCurrent && compact.showPreview);
+  TEST_CHECK(compact.wCurrent + compact.wPreview == 80);
+  TEST_CHECK(compact.wCurrent >= 36);
+
+  auto compactPinned = FileManager::computeLayoutPlan(80, 22, false, false, false, false, false,
+                                                      true, true, splitOff, 0.18, 0.32);
+  TEST_CHECK(compactPinned.showPinned && compactPinned.showCurrent && !compactPinned.showPreview);
+  TEST_CHECK(compactPinned.wPinned >= 20);
+
+  auto ultraCompact = FileManager::computeLayoutPlan(45, 16, false, false, false, false, false,
+                                                     false, true, splitOff, 0.18, 0.32);
+  TEST_CHECK(!ultraCompact.showPinned && !ultraCompact.showParent && !ultraCompact.showPreview);
+  TEST_CHECK(ultraCompact.showCurrent && ultraCompact.wCurrent == 45);
+
+  auto tinyTerm = FileManager::computeLayoutPlan(6, 2, false, false, false, false, false, false,
+                                                 true, splitOff, 0.18, 0.32);
+  TEST_CHECK(tinyTerm.termW == 12 && tinyTerm.termH == 4 && tinyTerm.paneH == 2);
+  TEST_CHECK(tinyTerm.showCurrent && tinyTerm.wCurrent >= 1);
+
+  auto tinyDual = FileManager::computeLayoutPlan(30, 20, true, false, false, false, false, false,
+                                                 true, splitOff, 0.18, 0.32, 0, 0);
+  TEST_CHECK(tinyDual.showCurrent && !tinyDual.showPreview && tinyDual.wCurrent == 30);
 }
 
 static void testShellInitScripts() {

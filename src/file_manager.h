@@ -94,6 +94,27 @@ public:
 
   static GridLayout computeGridLayout(int winW, int winH);
 
+  struct LayoutPlan {
+    int termW = 80;
+    int termH = 24;
+    int paneH = 22;
+    bool dualPane = false;
+    bool showPinned = false;
+    bool showParent = false;
+    bool showCurrent = true;
+    bool showPreview = false;
+    int wPinned = 0, hPinned = 0, yPinned = 1;
+    int wParent = 0, hParent = 0, yParent = 1;
+    int wCurrent = 80, xCurrent = 0;
+    int wPreview = 0, xPreview = 0;
+  };
+
+  static LayoutPlan computeLayoutPlan(int termW, int termH, bool dualPane, bool isGrid,
+                                      bool hidePinnedOpt, bool hideParentOpt, bool hidePreviewOpt,
+                                      bool focusPinnedOpt, bool hasParentFiles, int& dualSplitOffset,
+                                      double parentRatio, double currentRatio,
+                                      size_t activeTabIdx = 0, size_t leftTabIdx = 0);
+
   int getGridNumCols() const;
 
 private:

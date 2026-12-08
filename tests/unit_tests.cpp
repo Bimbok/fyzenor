@@ -294,6 +294,23 @@ static void testNerdFontIconsAndDescriptions() {
   TEST_CHECK(std::string(getFileStyle("Vencord", "", true, false).icon) == "\U000F066F ");
   TEST_CHECK(std::string(getFileStyle("vesktop", "", true, false).icon) == "\U000F066F ");
 
+  // PyTorch & ML model icons (nf-dev-pytorch U+E87B, nf-md-brain U+F09D1)
+  TEST_CHECK(std::string(getFileStyle("pytorch", "", true, false).icon) == "\uE87B ");
+  TEST_CHECK(std::string(getFileStyle(".torch", "", true, false).icon) == "\uE87B ");
+  TEST_CHECK(std::string(getFileStyle("weights", "", true, false).icon) == "\U000F09D1 ");
+  TEST_CHECK(std::string(getFileStyle("model.pt", ".pt", false, false).icon) == "\uE87B ");
+  TEST_CHECK(std::string(getFileStyle("ckpt.PTH", ".PTH", false, false).icon) == "\uE87B ");
+  TEST_CHECK(std::string(getFileStyle("export.torchscript", ".torchscript", false, false).icon) == "\uE87B ");
+  TEST_CHECK(std::string(getFileStyle("pytorch_model.bin", ".bin", false, false).icon) == "\uE87B ");
+  TEST_CHECK(std::string(getFileStyle("pytorch_model-00001-of-00002.safetensors", ".safetensors", false, false).icon) == "\uE87B ");
+  TEST_CHECK(std::string(getFileStyle("model.safetensors", ".safetensors", false, false).icon) == "\U000F09D1 ");
+  TEST_CHECK(std::string(getFileStyle("net.onnx", ".onnx", false, false).icon) == "\U000F09D1 ");
+  TEST_CHECK(std::string(getFileStyle("llama.gguf", ".gguf", false, false).icon) == "\U000F09D1 ");
+  TEST_CHECK(getFileTypeDescription(".pt", false, false) == "PyTorch Model / Checkpoint");
+  TEST_CHECK(getFileTypeDescription(".pth", false, false) == "PyTorch Model / Checkpoint");
+  TEST_CHECK(getFileTypeDescription(".safetensors", false, false) == "Safetensors Model Weights");
+  TEST_CHECK(getFileTypeDescription(".onnx", false, false) == "ONNX Model");
+
   // Generic archive fallback still works for extended archive types like .zst
   TEST_CHECK(ARCHIVE_EXTS.count(".zst") == 1);
   TEST_CHECK(ARCHIVE_EXTS.count(".lz4") == 1);

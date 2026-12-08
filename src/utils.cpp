@@ -487,6 +487,11 @@ FileStyle getFileStyle(const std::string& name, const std::string& ext, bool isD
         {"apk", {1, "\U000F0032 "}}, {"apks", {1, "\U000F0032 "}},
         {"ios", {1, "\U000F0035 "}},
         {"docker", {1, "󰡨 "}}, {".docker", {1, "󰡨 "}},
+        {"pytorch", {1, "\uE87B "}}, {"torch", {1, "\uE87B "}}, {".torch", {1, "\uE87B "}},
+        {"weights", {1, "\U000F09D1 "}}, {"checkpoints", {1, "\U000F09D1 "}},
+        {"loras", {1, "\U000F09D1 "}}, {"lora", {1, "\U000F09D1 "}},
+        {"ollama", {1, "\U000F09D1 "}}, {".ollama", {1, "\U000F09D1 "}},
+        {"huggingface", {1, "\U000F09D1 "}}, {".huggingface", {1, "\U000F09D1 "}},
         {"k8s", {1, "\U000F10FE "}}, {".kube", {1, "\U000F10FE "}},
         {"terraform", {1, "\U000F1062 "}}, {".terraform", {1, "\U000F1062 "}},
         {"api", {1, "󱧼 "}}, {"routes", {1, "󱧼 "}}, {"components", {1, "󱧼 "}},
@@ -574,6 +579,10 @@ FileStyle getFileStyle(const std::string& name, const std::string& ext, bool isD
   if (lowerName.rfind("hypr", 0) == 0 && (lowerExt == ".conf" || lowerExt == ".hl"))
     return {25, "\uF359 "};
 
+  // PyTorch sharded/named model weights (e.g., pytorch_model.bin, pytorch_model-00001-of-00002.safetensors)
+  if (lowerName.rfind("pytorch_model", 0) == 0)
+    return {lowerExt == ".json" ? 25 : 16, "\uE87B "};
+
   // Check compound extensions for archives/packages such as .pkg.tar.zst or .tar.gz
   if (lowerName.size() > 12 && lowerName.compare(lowerName.size() - 12, 12, ".pkg.tar.zst") == 0)
     return {17, "\uF303 "};
@@ -596,6 +605,17 @@ FileStyle getFileStyle(const std::string& name, const std::string& ext, bool isD
       {".so", {25, "\uEAE8 "}}, {".a", {25, "\uEAE8 "}}, {".o", {25, "\uEAE8 "}},
       {".bin", {26, "\uEAE8 "}}, {".elf", {26, "\uEAE8 "}},
       {".wasm", {16, "\uE6A1 "}},
+      // PyTorch & ML / AI Model Weights
+      {".pt", {16, "\uE87B "}}, {".pth", {16, "\uE87B "}}, {".pt2", {16, "\uE87B "}},
+      {".ptc", {16, "\uE87B "}}, {".ptl", {16, "\uE87B "}}, {".pwf", {16, "\uE87B "}},
+      {".torchscript", {16, "\uE87B "}}, {".mar", {16, "\uE87B "}},
+      {".safetensors", {16, "\U000F09D1 "}}, {".onnx", {16, "\U000F09D1 "}},
+      {".gguf", {16, "\U000F09D1 "}}, {".ggml", {16, "\U000F09D1 "}},
+      {".ckpt", {16, "\U000F09D1 "}}, {".pb", {16, "\U000F09D1 "}},
+      {".tflite", {16, "\U000F09D1 "}}, {".mlmodel", {16, "\U000F09D1 "}},
+      {".h5", {16, "\U000F09D1 "}}, {".hdf5", {16, "\U000F09D1 "}},
+      {".npy", {16, "\U000F09D1 "}}, {".npz", {16, "\U000F09D1 "}},
+      {".pkl", {16, "\U000F09D1 "}}, {".joblib", {16, "\U000F09D1 "}},
       {".desktop", {25, "\U000F07C0 "}},
       {".iso", {17, "\U000F05EE "}}, {".img", {17, "\U000F05EE "}}, {".qcow2", {17, "\U000F05EE "}},
       {".vdi", {17, "\U000F05EE "}}, {".vmdk", {17, "\U000F05EE "}},
@@ -1592,6 +1612,16 @@ std::string getFileTypeDescription(const std::string& ext, bool isDir, bool isSy
       {".a", "Static Library"}, {".o", "Object File"},
       {".bin", "Binary Image"}, {".elf", "ELF Binary"},
       {".wasm", "WebAssembly Module"},
+      {".pt", "PyTorch Model / Checkpoint"}, {".pth", "PyTorch Model / Checkpoint"},
+      {".pt2", "PyTorch Model / Checkpoint"}, {".ptc", "PyTorch Model / Checkpoint"},
+      {".ptl", "PyTorch Mobile Model"}, {".pwf", "PyTorch Weights File"},
+      {".torchscript", "PyTorch TorchScript Model"}, {".mar", "TorchServe Model Archive"},
+      {".safetensors", "Safetensors Model Weights"}, {".onnx", "ONNX Model"},
+      {".gguf", "LLM Model (GGUF)"}, {".ggml", "LLM Model (GGML)"},
+      {".ckpt", "Model Checkpoint"}, {".tflite", "TensorFlow Lite Model"},
+      {".mlmodel", "Core ML Model"}, {".h5", "HDF5 Model / Data"}, {".hdf5", "HDF5 Model / Data"},
+      {".npy", "NumPy Array Data"}, {".npz", "NumPy Archive"},
+      {".pkl", "Serialized Python Object"}, {".joblib", "Joblib Model / Cache"},
       {".desktop", "Desktop Entry"},
       {".iso", "ISO Disc Image"}, {".img", "Disk Image"},
       {".qcow2", "QEMU Disk Image"}, {".vdi", "VirtualBox Disk Image"},

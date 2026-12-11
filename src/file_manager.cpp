@@ -280,6 +280,8 @@ FileManager::FileManager(const std::string& startPath, const std::string& choose
       previewScrollOffset(0), previewDirTotalEntries(0), previewTotalLines(0),
       lastPreviewScrolledPath("") {
   mainThreadId = std::this_thread::get_id();
+  // Reverting a copy trashes the duplicate rather than deleting it outright.
+  undoHistory.setTrashFn([this](const fs::path& p) { return moveToTrash(p); });
   showHidden = configShowHidden;
   hidePreview = configHidePreview;
   hideParent = configHideParent;

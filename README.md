@@ -146,6 +146,7 @@ See the [Neovim Integration Guide](https://fyzenor.vercel.app/) for full `opts`,
 | `Space` / `v` | Select items for batch actions |
 | `y` / `x` / `p` | Copy / Cut / Paste |
 | `n` / `r` / `d` / `D` | Create / Rename / Move to Trash / Permanent Delete |
+| `u` / `R` | Undo / Redo file operations (rename, bulk rename, move, paste) |
 | `/` / `Ctrl+F` | Filter current directory / Content search (`ripgrep`) |
 | `U` / `w` / `T` | Visual Disk Usage / Task Queue / Trash Manager |
 | `q` / `Q` | Quit (`q` syncs shell CWD if wrapped; `Q` exits without changing CWD) |

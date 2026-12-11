@@ -16,6 +16,7 @@ find_package(Lua REQUIRED)
 add_library(fyzenor_core STATIC
     src/utils.cpp
     src/file_entry.cpp
+    src/undo_history.cpp
     src/file_manager.cpp
     src/fm_render.cpp
     src/fm_overlays.cpp

@@ -1,12 +1,14 @@
 #include "file_manager.h"
 #include "utils.h"
 #include "file_entry.h"
+#include "undo_history.h"
 
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -354,6 +356,247 @@ static void testPreviewClassificationAndConfigSync() {
   TEST_CHECK(!FileManager::isCodeFile(".db", "data.db"));
 }
 
+static void writeText(const fs::path& p, const std::string& text) {
+  std::ofstream f(p, std::ios::binary);
+  f << text;
+}
+
+static std::string readText(const fs::path& p) {
+  std::ifstream f(p, std::ios::binary);
+  std::stringstream ss;
+  ss << f.rdbuf();
+  return ss.str();
+}
+
+static void testUndoRedoRename() {
+  fs::path dir = fs::temp_directory_path() / "fyzenor_undo_rename";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+
+  fs::path oldPath = dir / "old.txt";
+  fs::path newPath = dir / "new.txt";
+  writeText(oldPath, "payload");
+
+  UndoHistory history;
+  TEST_CHECK(!history.canUndo());
+  TEST_CHECK(history.undo().attempted == false);
+
+  TEST_CHECK(UndoHistory::movePath(oldPath, newPath));
+  history.record(UndoOpType::RENAME, "Rename old.txt to new.txt", {{oldPath, newPath}});
+  TEST_CHECK(history.canUndo() && history.undoCount() == 1);
+  TEST_CHECK(history.nextUndoLabel() == "Rename old.txt to new.txt");
+  TEST_CHECK(!history.canRedo());
+
+  auto undoRes = history.undo();
+  TEST_CHECK(undoRes.succeeded == 1 && undoRes.failed == 0);
+  TEST_CHECK(UndoHistory::pathExists(oldPath) && !UndoHistory::pathExists(newPath));
+  TEST_CHECK(readText(oldPath) == "payload");
+  TEST_CHECK(history.canRedo() && !history.canUndo());
+
+  auto redoRes = history.redo();
+  TEST_CHECK(redoRes.succeeded == 1 && redoRes.failed == 0);
+  TEST_CHECK(!UndoHistory::pathExists(oldPath) && UndoHistory::pathExists(newPath));
+  TEST_CHECK(readText(newPath) == "payload");
+  TEST_CHECK(history.canUndo() && !history.canRedo());
+
+  // Undo never clobbers an unrelated file that appeared at the original path.
+  TEST_CHECK(history.undo().succeeded == 1);
+  writeText(newPath, "intruder");
+  auto blocked = history.redo();
+  TEST_CHECK(blocked.succeeded == 0 && blocked.failed == 1);
+  TEST_CHECK(readText(newPath) == "intruder");
+  TEST_CHECK(readText(oldPath) == "payload");
+
+  fs::remove_all(dir);
+}
+
+static void testUndoRedoBulkRenameSwap() {
+  fs::path dir = fs::temp_directory_path() / "fyzenor_undo_swap";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+
+  fs::path a = dir / "a.txt";
+  fs::path b = dir / "b.txt";
+  writeText(a, "AAA");
+  writeText(b, "BBB");
+
+  // Simulate the app's two-phase bulk rename swapping the two names.
+  fs::path tmp = dir / ".tmp_swap";
+  TEST_CHECK(UndoHistory::movePath(a, tmp));
+  TEST_CHECK(UndoHistory::movePath(b, a));
+  TEST_CHECK(UndoHistory::movePath(tmp, b));
+  TEST_CHECK(readText(a) == "BBB" && readText(b) == "AAA");
+
+  UndoHistory history;
+  history.record(UndoOpType::RENAME, "Bulk rename 2 items", {{a, b}, {b, a}});
+
+  auto undoRes = history.undo();
+  TEST_CHECK(undoRes.succeeded == 2 && undoRes.failed == 0);
+  TEST_CHECK(readText(a) == "AAA" && readText(b) == "BBB");
+
+  auto redoRes = history.redo();
+  TEST_CHECK(redoRes.succeeded == 2 && redoRes.failed == 0);
+  TEST_CHECK(readText(a) == "BBB" && readText(b) == "AAA");
+
+  fs::remove_all(dir);
+}
+
+static void testUndoRedoMoveAcrossDirectories() {
+  fs::path dir = fs::temp_directory_path() / "fyzenor_undo_move";
+  fs::remove_all(dir);
+  fs::path srcDir = dir / "src";
+  fs::path dstDir = dir / "dst";
+  fs::create_directories(srcDir);
+
+  fs::path src = srcDir / "doc.txt";
+  fs::path dest = dstDir / "doc.txt";
+  writeText(src, "move me");
+
+  UndoHistory history;
+  TEST_CHECK(UndoHistory::movePath(src, dest));
+  history.record(UndoOpType::MOVE, "Move 1 item", {{src, dest}});
+
+  TEST_CHECK(history.undo().succeeded == 1);
+  TEST_CHECK(UndoHistory::pathExists(src) && !UndoHistory::pathExists(dest));
+  TEST_CHECK(readText(src) == "move me");
+
+  TEST_CHECK(history.redo().succeeded == 1);
+  TEST_CHECK(!UndoHistory::pathExists(src) && UndoHistory::pathExists(dest));
+
+  fs::remove_all(dir);
+}
+
+static void testUndoRedoCopyUsesTrash() {
+  fs::path dir = fs::temp_directory_path() / "fyzenor_undo_copy";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+
+  fs::path src = dir / "original.txt";
+  fs::path dest = dir / "copy.txt";
+  fs::path trashDir = dir / "trash";
+  fs::create_directories(trashDir);
+  writeText(src, "copy me");
+  TEST_CHECK(UndoHistory::copyPath(src, dest));
+
+  int trashed = 0;
+  UndoHistory history([&](const fs::path& p) {
+    fs::path target = trashDir / p.filename();
+    if (!UndoHistory::movePath(p, target))
+      return false;
+    trashed++;
+    return true;
+  });
+  history.record(UndoOpType::COPY, "Copy 1 item", {{src, dest}});
+
+  auto undoRes = history.undo();
+  TEST_CHECK(undoRes.succeeded == 1 && trashed == 1);
+  TEST_CHECK(!UndoHistory::pathExists(dest));
+  TEST_CHECK(UndoHistory::pathExists(trashDir / "copy.txt"));
+  TEST_CHECK(UndoHistory::pathExists(src)); // source is untouched
+
+  auto redoRes = history.redo();
+  TEST_CHECK(redoRes.succeeded == 1);
+  TEST_CHECK(UndoHistory::pathExists(dest) && readText(dest) == "copy me");
+
+  // Without a trash handler, copy undo must refuse to delete anything.
+  UndoHistory noTrash;
+  noTrash.record(UndoOpType::COPY, "Copy 1 item", {{src, dest}});
+  auto refused = noTrash.undo();
+  TEST_CHECK(refused.succeeded == 0 && refused.failed == 1);
+  TEST_CHECK(UndoHistory::pathExists(dest));
+
+  fs::remove_all(dir);
+}
+
+static void testUndoHistoryStackRules() {
+  UndoHistory history;
+  history.record(UndoOpType::RENAME, "noop", {});
+  TEST_CHECK(!history.canUndo()); // empty operations are ignored
+
+  fs::path dir = fs::temp_directory_path() / "fyzenor_undo_stack";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  fs::path a = dir / "a";
+  fs::path b = dir / "b";
+  writeText(a, "1");
+  writeText(b, "2");
+
+  history.record(UndoOpType::RENAME, "one", {{a, dir / "a2"}});
+  history.record(UndoOpType::RENAME, "two", {{b, dir / "b2"}});
+  TEST_CHECK(history.undoCount() == 2);
+  TEST_CHECK(history.nextUndoLabel() == "two");
+
+  // Entries with identical src/dest are dropped as no-ops.
+  history.record(UndoOpType::RENAME, "self", {{a, a}});
+  TEST_CHECK(history.undoCount() == 2);
+
+  history.clear();
+  TEST_CHECK(!history.canUndo() && !history.canRedo());
+  TEST_CHECK(history.redo().attempted == false);
+
+  // New records invalidate the redo stack.
+  writeText(dir / "c", "3");
+  TEST_CHECK(UndoHistory::movePath(dir / "c", dir / "c2"));
+  history.record(UndoOpType::RENAME, "three", {{dir / "c", dir / "c2"}});
+  TEST_CHECK(history.undo().succeeded == 1);
+  TEST_CHECK(history.canRedo());
+  history.record(UndoOpType::RENAME, "four", {{dir / "c", dir / "c3"}});
+  TEST_CHECK(!history.canRedo());
+
+  // History is bounded.
+  for (size_t i = 0; i < UndoHistory::MAX_OPERATIONS + 10; ++i) {
+    history.record(UndoOpType::RENAME, "filler", {{a, b}});
+  }
+  TEST_CHECK(history.undoCount() == UndoHistory::MAX_OPERATIONS);
+
+  fs::remove_all(dir);
+}
+
+static void testUndoRedoDirectoryTree() {
+  fs::path dir = fs::temp_directory_path() / "fyzenor_undo_tree";
+  fs::remove_all(dir);
+  fs::path src = dir / "tree";
+  fs::create_directories(src / "nested");
+  writeText(src / "root.txt", "root");
+  writeText(src / "nested" / "leaf.txt", "leaf");
+  std::error_code ec;
+  fs::create_symlink(src / "root.txt", src / "nested" / "link.txt", ec);
+  TEST_CHECK(!ec);
+
+  fs::path dest = dir / "tree_copy";
+  fs::path trashDir = dir / "trash";
+  fs::create_directories(trashDir);
+
+  UndoHistory history([&](const fs::path& p) {
+    return UndoHistory::movePath(p, trashDir / p.filename());
+  });
+
+  TEST_CHECK(UndoHistory::copyPath(src, dest));
+  TEST_CHECK(readText(dest / "nested" / "leaf.txt") == "leaf");
+  history.record(UndoOpType::COPY, "Copy 1 item", {{src, dest}});
+
+  TEST_CHECK(history.undo().succeeded == 1);
+  TEST_CHECK(!UndoHistory::pathExists(dest));
+  TEST_CHECK(readText(trashDir / "tree_copy" / "nested" / "leaf.txt") == "leaf");
+
+  TEST_CHECK(history.redo().succeeded == 1);
+  TEST_CHECK(readText(dest / "root.txt") == "root");
+  TEST_CHECK(readText(dest / "nested" / "leaf.txt") == "leaf");
+  TEST_CHECK(fs::is_symlink(fs::symlink_status(dest / "nested" / "link.txt")));
+  TEST_CHECK(fs::read_symlink(dest / "nested" / "link.txt") == src / "root.txt");
+
+  // Moving a whole directory away and back again.
+  fs::path moved = dir / "elsewhere" / "tree_copy";
+  TEST_CHECK(UndoHistory::movePath(dest, moved));
+  history.record(UndoOpType::MOVE, "Move 1 item", {{dest, moved}});
+  TEST_CHECK(history.undo().succeeded == 1);
+  TEST_CHECK(UndoHistory::pathExists(dest) && !UndoHistory::pathExists(moved));
+  TEST_CHECK(history.redo().succeeded == 1);
+  TEST_CHECK(readText(moved / "nested" / "leaf.txt") == "leaf");
+
+  fs::remove_all(dir);
+}
+
 int main() {
   testUtf8AndTruncation();
   testShellEscapeAndFuzzyAndUrl();
@@ -363,6 +606,12 @@ int main() {
   testShellInitScripts();
   testNerdFontIconsAndDescriptions();
   testPreviewClassificationAndConfigSync();
+  testUndoRedoRename();
+  testUndoRedoBulkRenameSwap();
+  testUndoRedoMoveAcrossDirectories();
+  testUndoRedoCopyUsesTrash();
+  testUndoRedoDirectoryTree();
+  testUndoHistoryStackRules();
   std::cout << "All fyzenor unit tests passed!" << std::endl;
   return 0;
 }

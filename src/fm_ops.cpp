@@ -133,7 +133,8 @@ bool FileManager::copyFileWithProgress(const fs::path& src, const fs::path& dest
   return true;
 }
 
-void FileManager::startPasteTask(const std::vector<std::pair<fs::path, fs::path>>& jobs, bool isCut) {
+void FileManager::startPasteTask(const std::vector<std::pair<fs::path, fs::path>>& jobs, bool isCut,
+                                 const std::vector<std::pair<fs::path, fs::path>>& copyUndoJobs) {
   auto task = std::make_shared<AsyncTask>();
   {
     std::lock_guard<std::mutex> lock(taskMutex);
@@ -150,7 +151,7 @@ void FileManager::startPasteTask(const std::vector<std::pair<fs::path, fs::path>
   setStatus(typeStr + " task started in background");
 
   std::weak_ptr<AsyncTask> weakTask = task;
-  task->workerThread = std::thread([this, weakTask, jobs, isCut]() {
+  task->workerThread = std::thread([this, weakTask, jobs, isCut, copyUndoJobs]() {
     auto task = weakTask.lock();
     if (!task)
       return;
@@ -171,6 +172,7 @@ void FileManager::startPasteTask(const std::vector<std::pair<fs::path, fs::path>
     uint64_t bytesCopied = 0;
     int successCount = 0;
     int failCount = 0;
+    std::vector<std::pair<fs::path, fs::path>> completedJobs;
 
     for (const auto& job : jobs) {
       task->checkPause();
@@ -242,12 +244,32 @@ void FileManager::startPasteTask(const std::vector<std::pair<fs::path, fs::path>
         }
         if (jobOk) {
           successCount++;
+          completedJobs.push_back(job);
         } else {
           failCount++;
         }
       } catch (...) {
         failCount++;
       }
+    }
+
+    // Record what actually completed so the operation can be undone/redone.
+    // For copies, only brand-new destinations are undoable: reverting an
+    // overwrite would trash a path that held the user's original file.
+    std::vector<UndoEntry> undoEntries;
+    for (const auto& job : completedJobs) {
+      if (!isCut && std::find(copyUndoJobs.begin(), copyUndoJobs.end(), job) == copyUndoJobs.end())
+        continue;
+      if (job.first == job.second)
+        continue;
+      undoEntries.push_back({job.first, job.second});
+    }
+    if (!undoEntries.empty()) {
+      std::string label = std::string(isCut ? "Move " : "Copy ") +
+                          std::to_string(undoEntries.size()) +
+                          (undoEntries.size() == 1 ? " item" : " items");
+      undoHistory.record(isCut ? UndoOpType::MOVE : UndoOpType::COPY, label,
+                         std::move(undoEntries));
     }
 
     task->progress = 100;
@@ -583,6 +605,7 @@ void FileManager::handlePaste() {
   }
 
   std::vector<std::pair<fs::path, fs::path>> jobs;
+  std::vector<std::pair<fs::path, fs::path>> copyUndoJobs;
 
   for (const auto& src : clipboard.paths) {
     fs::path dest = currentPath / src.filename();
@@ -618,18 +641,20 @@ void FileManager::handlePaste() {
         jobs.push_back({src, dest});
       } else if (choice == 'k') {
         jobs.push_back({src, getNonConflictingPath(dest)});
+        copyUndoJobs.push_back(jobs.back());
       } else {
         continue;
       }
     } else {
       jobs.push_back({src, dest});
+      copyUndoJobs.push_back(jobs.back());
     }
   }
 
   if (jobs.empty())
     return;
 
-  startPasteTask(jobs, clipboard.isCut);
+  startPasteTask(jobs, clipboard.isCut, copyUndoJobs);
 
   if (clipboard.isCut) {
     clipboard.paths.clear();
@@ -928,17 +953,25 @@ void FileManager::handleRename() {
     }
 
     // Phase 2: Rename temp to dest
+    std::vector<UndoEntry> renameUndoEntries;
     for (auto& op : movedToTmp) {
       std::error_code ec;
       fs::rename(op.tmp, op.dest, ec);
       if (!ec) {
         successCount++;
+        renameUndoEntries.push_back({op.src, op.dest});
       } else {
         // Attempt rollback
         std::error_code rbEc;
         fs::rename(op.tmp, op.src, rbEc);
         failCount++;
       }
+    }
+
+    if (!renameUndoEntries.empty()) {
+      undoHistory.record(UndoOpType::RENAME,
+                         "Bulk rename " + std::to_string(renameUndoEntries.size()) + " items",
+                         std::move(renameUndoEntries));
     }
 
     multiSelection.clear();
@@ -968,6 +1001,8 @@ void FileManager::handleRename() {
 
   try {
     fs::rename(file.path, target);
+    undoHistory.record(UndoOpType::RENAME, "Rename " + file.name + " to " + newName,
+                       {{file.path, target}});
     setStatus("Renamed");
     reloadAll();
   } catch (...) {
@@ -1260,10 +1295,15 @@ void FileManager::handlePastedData(const std::string& data) {
 
   if (choice == 'c' || choice == 'm') {
     std::vector<std::pair<fs::path, fs::path>> jobs;
+    std::vector<std::pair<fs::path, fs::path>> copyUndoJobs;
     for (const auto& p : paths) {
-      jobs.push_back({p, currentPath / p.filename()});
+      fs::path dest = currentPath / p.filename();
+      jobs.push_back({p, dest});
+      if (!pathExists(dest)) {
+        copyUndoJobs.push_back(jobs.back());
+      }
     }
-    startPasteTask(jobs, choice == 'm');
+    startPasteTask(jobs, choice == 'm', copyUndoJobs);
   }
   reloadAll();
 }
@@ -1520,6 +1560,32 @@ fs::path FileManager::findTrashedFile(const fs::path& origPath) {
   } catch (...) {
   }
   return "";
+}
+
+void FileManager::handleUndo() {
+  if (!undoHistory.canUndo()) {
+    // Preserve the original behaviour: undo a trash action when there is no
+    // rename/move/paste operation left to revert.
+    handleUndoTrash();
+    return;
+  }
+
+  UndoHistory::Result res = undoHistory.undo();
+  setStatus(res.message);
+  multiSelection.clear();
+  reloadAll();
+}
+
+void FileManager::handleRedo() {
+  if (!undoHistory.canRedo()) {
+    setStatus("Nothing to redo");
+    return;
+  }
+
+  UndoHistory::Result res = undoHistory.redo();
+  setStatus(res.message);
+  multiSelection.clear();
+  reloadAll();
 }
 
 void FileManager::handleUndoTrash() {

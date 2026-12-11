@@ -1148,7 +1148,12 @@ void FileManager::run() {
         break;
       case 'u':
         if (!isTrashMode) {
-          handleUndoTrash();
+          handleUndo();
+        }
+        break;
+      case 'R': // Redo (U is already used for disk usage)
+        if (!isTrashMode) {
+          handleRedo();
         }
         break;
       case 'p':

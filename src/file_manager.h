@@ -5,6 +5,7 @@
 #include "file_entry.h"
 #include "async_task.h"
 #include "plugin_manager.h"
+#include "undo_history.h"
 
 #include <atomic>
 #include <chrono>
@@ -158,6 +159,7 @@ private:
   int width, height;
 
   Clipboard clipboard;
+  UndoHistory undoHistory;
   std::string statusMessage;
   std::chrono::steady_clock::time_point statusTime;
   bool showHidden = false;
@@ -315,7 +317,11 @@ private:
   void finishAsyncTask(std::shared_ptr<AsyncTask> task, const std::string& statusMsg,
                        bool logHistory = true);
 
-  void startPasteTask(const std::vector<std::pair<fs::path, fs::path>>& jobs, bool isCut);
+  // copyUndoJobs is only used for copies (isCut == false): it lists the jobs whose
+  // destination did NOT exist before pasting, so undoing them can safely trash the
+  // duplicate without touching a pre-existing file. Ignored for moves.
+  void startPasteTask(const std::vector<std::pair<fs::path, fs::path>>& jobs, bool isCut,
+                      const std::vector<std::pair<fs::path, fs::path>>& copyUndoJobs = {});
 
   void startDeleteTask(const std::vector<fs::path>& targets);
 
@@ -500,6 +506,11 @@ public:
   fs::path findTrashedFile(const fs::path& origPath);
 
   void handleUndoTrash();
+
+  // General file-operation history (rename / move / paste). Falls back to the
+  // legacy trash undo when no operation has been recorded.
+  void handleUndo();
+  void handleRedo();
 
   void handleMoveToTrash();
 

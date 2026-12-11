@@ -82,13 +82,14 @@ void FileManager::openFile() {
     std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
 
     bool isKnownBinary =
-        (ext == ".pdf" || ext == ".zip" || ext == ".7z" || ext == ".rar" || ext == ".tar" ||
-         ext == ".gz" || ext == ".tgz" || ext == ".bz2" || ext == ".xz" || ext == ".doc" ||
-         ext == ".docx" || ext == ".xls" || ext == ".xlsx" || ext == ".ppt" || ext == ".pptx" ||
-         ext == ".epub" || ext == ".odt" || ext == ".ods" || ext == ".odp" || ext == ".png" ||
-         ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".webp" || ext == ".bmp" ||
-         ext == ".ico" || ext == ".exe" || ext == ".dll" || ext == ".so" || ext == ".o" ||
-         ext == ".a" || ext == ".bin");
+        isPreviewableArchive(ext, p.filename().string()) ||
+        (ext == ".pdf" || ext == ".doc" || ext == ".docx" || ext == ".xls" || ext == ".xlsx" ||
+         ext == ".ppt" || ext == ".pptx" || ext == ".epub" || ext == ".odt" || ext == ".ods" ||
+         ext == ".odp" || ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" ||
+         ext == ".webp" || ext == ".bmp" || ext == ".ico" || ext == ".exe" || ext == ".dll" ||
+         ext == ".so" || ext == ".o" || ext == ".a" || ext == ".bin" || ext == ".iso" ||
+         ext == ".dmg" || ext == ".wasm" || ext == ".pt" || ext == ".pth" ||
+         ext == ".safetensors" || ext == ".onnx" || ext == ".gguf");
 
     if (VIDEO_EXTS.count(ext) || AUDIO_EXTS.count(ext)) {
       if (isCommandAvailable("mpv")) {
@@ -98,7 +99,7 @@ void FileManager::openFile() {
       }
     } else if (isKnownBinary) {
       otherFiles.push_back(p);
-    } else if (isCodeFile(ext) || !is_binary_file(p.string())) {
+    } else if (isCodeFile(ext, p.filename().string()) || !is_binary_file(p.string())) {
       codeFiles.push_back(p);
     } else {
       otherFiles.push_back(p);

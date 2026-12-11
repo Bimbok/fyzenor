@@ -1753,13 +1753,9 @@ void FileManager::drawPreview() {
     const auto& nextFile = currentFiles[selectedIndex];
     std::string extLower = nextFile.extension;
     std::transform(extLower.begin(), extLower.end(), extLower.begin(), ::tolower);
-    bool isArchive =
-        (extLower == ".zip" || extLower == ".tar" || extLower == ".gz" || extLower == ".tgz" ||
-         extLower == ".rar" || extLower == ".bz2" || extLower == ".xz" || extLower == ".7z");
-    bool isAudio =
-        (extLower == ".mp3" || extLower == ".wav" || extLower == ".flac" || extLower == ".ogg" ||
-         extLower == ".m4a" || extLower == ".aac" || extLower == ".opus" || extLower == ".wma");
-    bool isCode = isCodeFile(nextFile.extension);
+    bool isArchive = isPreviewableArchive(extLower, nextFile.name);
+    bool isAudio = isPreviewableAudio(extLower);
+    bool isCode = isCodeFile(extLower, nextFile.name);
     bool isPdf = (extLower == ".pdf");
     bool isVid = VIDEO_EXTS.count(extLower);
     bool isImg = IMAGE_EXTS.count(extLower);
@@ -1963,13 +1959,9 @@ void FileManager::drawPreview() {
 
   bool isVid = VIDEO_EXTS.count(extLower);
   bool isImg = IMAGE_EXTS.count(extLower);
-  bool isCode = isCodeFile(extLower);
-  bool isArchive =
-      (extLower == ".zip" || extLower == ".tar" || extLower == ".gz" || extLower == ".tgz" ||
-       extLower == ".rar" || extLower == ".bz2" || extLower == ".xz" || extLower == ".7z");
-  bool isAudio =
-      (extLower == ".mp3" || extLower == ".wav" || extLower == ".flac" || extLower == ".ogg" ||
-       extLower == ".m4a" || extLower == ".aac" || extLower == ".opus" || extLower == ".wma");
+  bool isCode = isCodeFile(extLower, file.name);
+  bool isArchive = isPreviewableArchive(extLower, file.name);
+  bool isAudio = isPreviewableAudio(extLower);
   bool isPdf = (extLower == ".pdf");
   bool isTextPreviewable = isCode || isArchive || isAudio || isPdf;
 

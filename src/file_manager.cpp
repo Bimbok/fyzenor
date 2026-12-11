@@ -722,13 +722,23 @@ void FileManager::jumpToPin() {
   }
 }
 
-bool FileManager::isCodeFile(const std::string& ext) {
-  if (ext == ".pdf" || ext == ".doc" || ext == ".docx" || ext == ".ppt" || ext == ".pptx" ||
-      ext == ".xls" || ext == ".xlsx") {
+bool FileManager::isCodeFile(const std::string& ext, const std::string& filename) {
+  std::string lowerExt = ext;
+  std::transform(lowerExt.begin(), lowerExt.end(), lowerExt.begin(),
+                 [](unsigned char c) { return (char)std::tolower(c); });
+
+  static const std::set<std::string> NON_TEXT_EXTS = {
+      ".pdf", ".doc", ".docx", ".odt", ".rtf", ".ppt", ".pptx", ".odp",
+      ".xls", ".xlsx", ".ods", ".pyc", ".pyd", ".class", ".jar", ".war",
+      ".db", ".sqlite", ".sqlite3", ".db3", ".mdb", ".accdb",
+  };
+  if (NON_TEXT_EXTS.count(lowerExt) || isPreviewableArchive(lowerExt, filename)) {
     return false;
   }
-  return CORE_EXTS.count(ext) || FRONTEND_EXTS.count(ext) || SCRIPTS_EXTS.count(ext) ||
-         CONFIG_EXTS.count(ext) || DOCUMENTATION_EXTS.count(ext);
+
+  return CORE_EXTS.count(lowerExt) || FRONTEND_EXTS.count(lowerExt) ||
+         SCRIPTS_EXTS.count(lowerExt) || CONFIG_EXTS.count(lowerExt) ||
+         DOCUMENTATION_EXTS.count(lowerExt) || isSpecialTextFilename(filename);
 }
 
 const char* FileManager::getIcon(const FileEntry& f) {

@@ -131,6 +131,8 @@ public:
 
   static HelpLayout computeHelpLayout(int termW, int termH);
 
+  static bool isCodeFile(const std::string& ext, const std::string& filename = "");
+
   int getGridNumCols() const;
 
 private:
@@ -377,8 +379,6 @@ public:
   void handlePin();
   void handleUnpin();
   void jumpToPin();
-
-  bool isCodeFile(const std::string& ext);
 
   const char* getIcon(const FileEntry& f);
 

@@ -316,6 +316,44 @@ static void testNerdFontIconsAndDescriptions() {
   TEST_CHECK(ARCHIVE_EXTS.count(".lz4") == 1);
 }
 
+static void testPreviewClassificationAndConfigSync() {
+  // Archive & package preview detection (unified across render & worker)
+  TEST_CHECK(isPreviewableArchive(".apk", "app.apk"));
+  TEST_CHECK(isPreviewableArchive(".APK", "APP.APK"));
+  TEST_CHECK(isPreviewableArchive(".apks", "split.apks"));
+  TEST_CHECK(isPreviewableArchive(".apkm", "bundle.apkm"));
+  TEST_CHECK(isPreviewableArchive(".deb", "pkg.deb"));
+  TEST_CHECK(isPreviewableArchive(".rpm", "pkg.rpm"));
+  TEST_CHECK(isPreviewableArchive(".zst", "pkg.pkg.tar.zst"));
+  TEST_CHECK(isPreviewableArchive(".txz", "src.txz"));
+  TEST_CHECK(isPreviewableArchive(".jar", "lib.jar"));
+  TEST_CHECK(!isPreviewableArchive(".cpp", "main.cpp"));
+  TEST_CHECK(!isPreviewableArchive("", "Dockerfile"));
+
+  // Audio preview detection
+  TEST_CHECK(isPreviewableAudio(".mp3"));
+  TEST_CHECK(isPreviewableAudio(".FLAC"));
+  TEST_CHECK(isPreviewableAudio(".alac"));
+  TEST_CHECK(!isPreviewableAudio(".png"));
+
+  // Extensionless, dotfile & case-insensitive code/text detection
+  TEST_CHECK(isSpecialTextFilename("Dockerfile"));
+  TEST_CHECK(isSpecialTextFilename("PKGBUILD"));
+  TEST_CHECK(isSpecialTextFilename(".bashrc"));
+  TEST_CHECK(isSpecialTextFilename(".env.local"));
+  TEST_CHECK(FileManager::isCodeFile("", "Dockerfile"));
+  TEST_CHECK(FileManager::isCodeFile("", "Makefile"));
+  TEST_CHECK(FileManager::isCodeFile("", "PKGBUILD"));
+  TEST_CHECK(FileManager::isCodeFile("", ".bashrc"));
+  TEST_CHECK(FileManager::isCodeFile(".txt", "CMakeLists.txt"));
+  TEST_CHECK(FileManager::isCodeFile(".MD", "README.MD"));
+  TEST_CHECK(FileManager::isCodeFile(".JSON", "SETTINGS.JSON"));
+  TEST_CHECK(!FileManager::isCodeFile(".apk", "app.apk"));
+  TEST_CHECK(!FileManager::isCodeFile(".jar", "lib.jar"));
+  TEST_CHECK(!FileManager::isCodeFile(".pdf", "doc.pdf"));
+  TEST_CHECK(!FileManager::isCodeFile(".db", "data.db"));
+}
+
 int main() {
   testUtf8AndTruncation();
   testShellEscapeAndFuzzyAndUrl();
@@ -324,6 +362,7 @@ int main() {
   testCacheAndTrashPathsAndGridLayout();
   testShellInitScripts();
   testNerdFontIconsAndDescriptions();
+  testPreviewClassificationAndConfigSync();
   std::cout << "All fyzenor unit tests passed!" << std::endl;
   return 0;
 }

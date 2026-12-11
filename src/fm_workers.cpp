@@ -553,29 +553,89 @@ void FileManager::processPreviewWorker() {
         continue;
       }
 
-      bool isArchive = (ext == ".zip" || ext == ".tar" || ext == ".gz" || ext == ".tgz" ||
-                        ext == ".rar" || ext == ".bz2" || ext == ".xz" || ext == ".7z");
-
-      bool isAudio = (ext == ".mp3" || ext == ".wav" || ext == ".flac" || ext == ".ogg" ||
-                      ext == ".m4a" || ext == ".aac" || ext == ".opus" || ext == ".wma");
+      bool isArchive = isPreviewableArchive(ext, job->path);
+      bool isAudio = isPreviewableAudio(ext);
 
       if (isArchive) {
         std::string escapedPath = escapeShellArg(job->path);
+        std::string lowerName = fs::path(job->path).filename().string();
+        std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(),
+                       [](unsigned char c) { return (char)std::tolower(c); });
+        auto endsWith = [&](const std::string& suffix) {
+          return lowerName.size() >= suffix.size() &&
+                 lowerName.compare(lowerName.size() - suffix.size(), suffix.size(), suffix) == 0;
+        };
+
         std::string archiveCmd;
-        if (ext == ".zip") {
-          archiveCmd = "unzip -l " + escapedPath + " 2>/dev/null | head -n 300";
-        } else if (ext == ".7z") {
-          archiveCmd = "7z l " + escapedPath + " 2>/dev/null | head -n 300";
+        if (ext == ".zip" || ext == ".apk" || ext == ".apks" || ext == ".apkm" ||
+            ext == ".xapk" || ext == ".aab" || ext == ".jar" || ext == ".war") {
+          if (isCommandAvailable("unzip")) {
+            archiveCmd = "unzip -l " + escapedPath + " 2>/dev/null | head -n 300";
+          } else if (isCommandAvailable("bsdtar")) {
+            archiveCmd = "bsdtar -tf " + escapedPath + " 2>/dev/null | head -n 300";
+          } else if (isCommandAvailable("7z")) {
+            archiveCmd = "7z l " + escapedPath + " 2>/dev/null | head -n 300";
+          }
+        } else if (ext == ".deb") {
+          if (isCommandAvailable("dpkg")) {
+            archiveCmd = "dpkg -c " + escapedPath + " 2>/dev/null | head -n 300";
+          } else if (isCommandAvailable("ar")) {
+            archiveCmd = "ar t " + escapedPath + " 2>/dev/null | head -n 300";
+          } else if (isCommandAvailable("7z")) {
+            archiveCmd = "7z l " + escapedPath + " 2>/dev/null | head -n 300";
+          }
+        } else if (ext == ".rpm") {
+          if (isCommandAvailable("rpm")) {
+            archiveCmd = "rpm -qlp " + escapedPath + " 2>/dev/null | head -n 300";
+          } else if (isCommandAvailable("bsdtar")) {
+            archiveCmd = "bsdtar -tf " + escapedPath + " 2>/dev/null | head -n 300";
+          } else if (isCommandAvailable("7z")) {
+            archiveCmd = "7z l " + escapedPath + " 2>/dev/null | head -n 300";
+          }
+        } else if (ext == ".7z" || ext == ".cab") {
+          if (isCommandAvailable("7z")) {
+            archiveCmd = "7z l " + escapedPath + " 2>/dev/null | head -n 300";
+          } else if (isCommandAvailable("bsdtar")) {
+            archiveCmd = "bsdtar -tf " + escapedPath + " 2>/dev/null | head -n 300";
+          }
         } else if (ext == ".rar") {
-          archiveCmd = "unrar l " + escapedPath + " 2>/dev/null | head -n 300";
+          if (isCommandAvailable("unrar")) {
+            archiveCmd = "unrar l " + escapedPath + " 2>/dev/null | head -n 300";
+          } else if (isCommandAvailable("7z")) {
+            archiveCmd = "7z l " + escapedPath + " 2>/dev/null | head -n 300";
+          } else if (isCommandAvailable("bsdtar")) {
+            archiveCmd = "bsdtar -tf " + escapedPath + " 2>/dev/null | head -n 300";
+          }
+        } else if (endsWith(".tar.zst")) {
+          if (isCommandAvailable("bsdtar")) {
+            archiveCmd = "bsdtar -tf " + escapedPath + " 2>/dev/null | head -n 300";
+          } else {
+            archiveCmd = "tar --zstd -tf " + escapedPath + " 2>/dev/null | head -n 300";
+          }
+        } else if (ext == ".zst") {
+          if (isCommandAvailable("zstd")) {
+            archiveCmd = "zstd -lv " + escapedPath + " 2>/dev/null | head -n 100";
+          } else if (isCommandAvailable("bsdtar")) {
+            archiveCmd = "bsdtar -tf " + escapedPath + " 2>/dev/null | head -n 300";
+          }
         } else if (ext == ".tar") {
           archiveCmd = "tar -tf " + escapedPath + " 2>/dev/null | head -n 300";
-        } else if (ext == ".gz" || ext == ".tgz") {
+        } else if (ext == ".gz" || ext == ".tgz" || endsWith(".tar.gz")) {
           archiveCmd = "tar -ztf " + escapedPath + " 2>/dev/null | head -n 300";
-        } else if (ext == ".bz2") {
+        } else if (ext == ".bz2" || ext == ".tbz" || ext == ".tbz2" || endsWith(".tar.bz2")) {
           archiveCmd = "tar -jtf " + escapedPath + " 2>/dev/null | head -n 300";
-        } else if (ext == ".xz") {
+        } else if (ext == ".xz" || ext == ".txz" || endsWith(".tar.xz")) {
           archiveCmd = "tar -Jtf " + escapedPath + " 2>/dev/null | head -n 300";
+        } else if (ext == ".lzma") {
+          archiveCmd = isCommandAvailable("7z")
+                           ? ("7z l " + escapedPath + " 2>/dev/null | head -n 300")
+                           : ("tar --lzma -tf " + escapedPath + " 2>/dev/null | head -n 300");
+        } else if (ext == ".lz4" || ext == ".cpio") {
+          if (isCommandAvailable("bsdtar")) {
+            archiveCmd = "bsdtar -tf " + escapedPath + " 2>/dev/null | head -n 300";
+          } else if (ext == ".cpio") {
+            archiveCmd = "cpio -t < " + escapedPath + " 2>/dev/null | head -n 300";
+          }
         }
 
         lines.push_back("\033[1;36mArchive Contents:\033[0m");

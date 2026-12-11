@@ -1230,17 +1230,28 @@ void loadConfiguration() {
           << "pin = \" \"\n"
           << "zip = \"󰿺 \"\n"
           << "link = \"󰌹 \"\n\n"
-          << "[categories]\n"
-          << "video = [\".mp4\", \".mkv\", \".avi\", \".mov\", \".flv\", \".wmv\", \".webm\", \".m4v\", \".mpg\", \".mpeg\"]\n"
-          << "image = [\".png\", \".jpg\", \".jpeg\", \".gif\", \".bmp\", \".webp\", \".svg\", \".tiff\", \".ico\", \".psd\", \".ai\"]\n"
-          << "frontend = [\".js\", \".jsx\", \".ts\", \".tsx\", \".css\", \".scss\", \".sass\", \".less\", \".styl\", \".vue\", \".html\", \".svelte\", \".htm\", \".astro\", \".mjx\", \".dart\", \".swift\"]\n"
-          << "scripts = [\".sh\", \".bash\", \".zsh\", \".fish\", \".ksh\", \".command\", \".pl\", \".pm\", \".t\", \".awk\", \".ps1\", \".psm1\", \".bat\", \".cmd\", \".vbs\", \".wsf\"]\n"
-          << "config = [\".json\", \".json5\", \".jsonc\", \".xml\", \".xsd\", \".xsl\", \".gpx\", \".yaml\", \".yml\", \".toml\", \".ini\", \".conf\", \".cfg\", \".prefs\", \".properties\", \".lock\", \".env\", \".dockerfile\", \".gitignore\", \".gitconfig\", \".gitattributes\", \".gitmodules\"]\n"
-          << "documentation = [\".md\", \".markdown\", \".txt\", \".text\", \".log\", \".pdf\", \".doc\", \".docx\", \".odt\", \".rtf\", \".ppt\", \".pptx\", \".odp\", \".xls\", \".xlsx\", \".ods\", \".csv\"]\n"
-          << "core = [\".py\", \".pyw\", \".ipynb\", \".pyc\", \".pyd\", \".rb\", \".ru\", \".gemspec\", \".php\", \".cpp\", \".cxx\", \".cc\", \".hpp\", \".hxx\", \".ixx\", \".c\", \".h\", \".rs\", \".java\", \".class\", \".jar\", \".war\", \".go\", \".lua\", \".sql\", \".db\", \".sqlite\", \".sqlite3\", \".db3\", \".mdb\", \".accdb\", \".cmake\", \".make\", \".diff\", \".patch\", \".kt\", \".kts\", \".cs\", \".csx\", \".scala\", \".sc\", \".hs\", \".lhs\", \".clj\", \".cljs\", \".cljc\", \".edn\", \".r\", \".rmd\", \".jl\", \".fs\", \".fsi\", \".fsx\"]\n"
-          << "font = [\".woff\", \".woff2\", \".ttf\", \".eot\", \".otf\"]\n"
-          << "audio = [\".mp3\", \".wav\", \".flac\", \".m4a\", \".aac\", \".ogg\", \".wma\", \".opus\", \".mid\", \".midi\"]\n"
-          << "archive = [\".zip\", \".tar\", \".gz\", \".tgz\", \".7z\", \".rar\", \".xz\", \".bz2\", \".tbz2\", \".lzma\", \".cab\"]\n";
+          << "[categories]\n";
+      auto writeCategoryArray = [&](const char* key, const std::set<std::string>& exts) {
+        out << key << " = [";
+        bool first = true;
+        for (const auto& item : exts) {
+          if (!first)
+            out << ", ";
+          out << "\"" << item << "\"";
+          first = false;
+        }
+        out << "]\n";
+      };
+      writeCategoryArray("video", VIDEO_EXTS);
+      writeCategoryArray("image", IMAGE_EXTS);
+      writeCategoryArray("frontend", FRONTEND_EXTS);
+      writeCategoryArray("scripts", SCRIPTS_EXTS);
+      writeCategoryArray("config", CONFIG_EXTS);
+      writeCategoryArray("documentation", DOCUMENTATION_EXTS);
+      writeCategoryArray("core", CORE_EXTS);
+      writeCategoryArray("font", FONT_EXTS);
+      writeCategoryArray("audio", AUDIO_EXTS);
+      writeCategoryArray("archive", ARCHIVE_EXTS);
       out.close();
     }
   }
@@ -1724,6 +1735,68 @@ std::string getFileTypeDescription(const std::string& ext, bool isDir, bool isSy
     return u + " File";
   }
   return "Regular File";
+}
+
+static std::string toLowerCopy(std::string s) {
+  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+  return s;
+}
+
+bool isPreviewableArchive(const std::string& ext, const std::string& filename) {
+  std::string lowerExt = toLowerCopy(ext);
+  std::string lowerName = toLowerCopy(fs::path(filename).filename().string());
+
+  if (lowerName.size() > 8 &&
+      (lowerName.compare(lowerName.size() - 8, 8, ".tar.zst") == 0 ||
+       lowerName.compare(lowerName.size() - 8, 8, ".tar.bz2") == 0)) {
+    return true;
+  }
+  if (lowerName.size() > 7 &&
+      (lowerName.compare(lowerName.size() - 7, 7, ".tar.gz") == 0 ||
+       lowerName.compare(lowerName.size() - 7, 7, ".tar.xz") == 0)) {
+    return true;
+  }
+
+  if (ARCHIVE_EXTS.count(lowerExt))
+    return true;
+
+  static const std::set<std::string> PACKAGE_ARCHIVES = {
+      ".apk", ".apks", ".apkm", ".xapk", ".aab", ".jar", ".war", ".deb", ".rpm",
+  };
+  return PACKAGE_ARCHIVES.count(lowerExt) > 0;
+}
+
+bool isPreviewableAudio(const std::string& ext) {
+  return AUDIO_EXTS.count(toLowerCopy(ext)) > 0;
+}
+
+bool isSpecialTextFilename(const std::string& filename) {
+  std::string lowerName = toLowerCopy(fs::path(filename).filename().string());
+  if (lowerName.empty())
+    return false;
+
+  static const std::set<std::string> TEXT_FILENAMES = {
+      "dockerfile", "containerfile", "makefile", "gnumakefile", "makefile.win",
+      "makefile.am", "makefile.in", "justfile", ".justfile", "pkgbuild",
+      "cmakelists.txt", "meson.build", "meson_options.txt", "build.ninja",
+      "gemfile", "gemfile.lock", "procfile", "vagrantfile",
+      "license", "license.txt", "license.md", "copying", "copyleft",
+      "readme", "readme.md", "readme.txt", "changelog", "changelog.md",
+      "contributing.md", "security.md", "agents.md", "claude.md", "gemini.md",
+      "robots.txt", "requirements.txt", "pipfile", "poetry.lock", "uv.lock",
+      "cargo.lock", "go.mod", "go.sum", "go.work", "flake.lock",
+      ".python-version", ".nvmrc", ".node-version",
+      ".gitignore", ".gitconfig", ".gitattributes", ".gitmodules",
+      ".dockerignore", ".eslintignore", ".eslintrc", ".prettierrc", ".prettierignore",
+      ".editorconfig", ".env",
+      ".bashrc", ".bash_profile", ".bash_logout",
+      ".zshrc", ".zshenv", ".zprofile",
+      ".vimrc", ".nvimrc", "init.vim",
+  };
+  if (TEXT_FILENAMES.count(lowerName) > 0)
+    return true;
+
+  return lowerName.rfind(".env.", 0) == 0;
 }
 
 std::string getShellInitScript(const std::string& shellName) {

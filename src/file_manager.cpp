@@ -475,6 +475,7 @@ FileManager::~FileManager() {
       out.close();
     }
   }
+  frecencyStore.save();
   clearDirectRender();
   std::error_code rmEc;
   fs::remove(PREVIEW_TEMP, rmEc);
@@ -1316,6 +1317,12 @@ void FileManager::syncProcessWorkingDir(const fs::path& p) {
   if (fs::exists(p, ec) && fs::is_directory(p, ec)) {
     ::chdir(p.c_str());
     fs::current_path(p, ec);
+    // Single choke point for frecency tracking (covers cd, back/forward and the
+    // initial directory); deduplicated so reloads do not inflate the rank.
+    if (configFrecency && p != lastFrecencyPath) {
+      frecencyStore.add(p);
+      lastFrecencyPath = p;
+    }
   } else {
     ensureValidCurrentPath();
   }

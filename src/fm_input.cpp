@@ -1182,6 +1182,11 @@ void FileManager::run() {
       case 'z':
         handleZip();
         break;
+      case 'Z': // Frecency jump (same key as Yazi's zoxide integration)
+        if (!isTrashMode) {
+          drawFrecencyOverlay();
+        }
+        break;
       case '.':
         toggleHidden();
         break;

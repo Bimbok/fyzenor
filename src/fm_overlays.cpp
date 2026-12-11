@@ -133,6 +133,182 @@ void FileManager::drawHistoryOverlay() {
   updateLayout();
 }
 
+void FileManager::drawFrecencyOverlay() {
+  clearDirectRender();
+  if (!configFrecency) {
+    setStatus("Frecency jump is disabled (set frecency = true in config.toml)");
+    return;
+  }
+
+  // Fetch once; filtering happens locally so no subprocess runs per keystroke.
+  std::vector<FrecencyEntry> all = frecencyStore.ranked();
+  const std::string currentKey = currentPath.lexically_normal().string();
+  all.erase(std::remove_if(all.begin(), all.end(), [&](const FrecencyEntry& e) {
+              return fs::path(e.path).lexically_normal().string() == currentKey;
+            }),
+            all.end());
+
+  int h = 18;
+  int w = 76;
+  if (h > height - 4)
+    h = height - 4;
+  if (w > width - 4)
+    w = width - 4;
+  if (h < 8)
+    h = 8;
+  if (w < 30)
+    w = 30;
+
+  int startY = (height - h) / 2;
+  int startX = (width - w) / 2;
+
+  WINDOW* jumpWin = newwin(h, w, startY, startX);
+  if (!jumpWin)
+    return;
+  keypad(jumpWin, TRUE);
+  wtimeout(jumpWin, 200);
+
+  const char* homeEnv = std::getenv("HOME");
+  const std::string homeDir = homeEnv ? homeEnv : "";
+  auto displayPath = [&](const std::string& p) {
+    if (!homeDir.empty() && p.rfind(homeDir + "/", 0) == 0)
+      return "~" + p.substr(homeDir.size());
+    return p;
+  };
+
+  std::string query;
+  std::vector<FrecencyEntry> filtered;
+  std::vector<std::string> terms;
+  size_t selected = 0;
+  size_t scroll = 0;
+  bool refilter = true;
+
+  while (true) {
+    if (refilter) {
+      terms = FrecencyStore::splitTerms(query);
+      filtered.clear();
+      for (const auto& entry : all) {
+        if (FrecencyStore::matches(entry.path, terms))
+          filtered.push_back(entry);
+      }
+      selected = 0;
+      scroll = 0;
+      refilter = false;
+    }
+
+    const int listRows = std::max(1, h - 6);
+    if (selected >= filtered.size() && !filtered.empty())
+      selected = filtered.size() - 1;
+    if (selected < scroll)
+      scroll = selected;
+    if (selected >= scroll + (size_t)listRows)
+      scroll = selected - listRows + 1;
+
+    werase(jumpWin);
+    wattron(jumpWin, COLOR_PAIR(6) | A_BOLD);
+    drawRoundedBox(jumpWin);
+    wattroff(jumpWin, COLOR_PAIR(6) | A_BOLD);
+
+    wattron(jumpWin, COLOR_PAIR(1) | A_BOLD);
+    mvwprintw(jumpWin, 1, 2, " Frecency Jump [%s]",
+              frecencyStore.usingZoxide() ? "zoxide" : "local");
+    wattroff(jumpWin, COLOR_PAIR(1) | A_BOLD);
+
+    mvwprintw(jumpWin, 2, 2, "> %s", query.c_str());
+    wattron(jumpWin, A_DIM);
+    mvwprintw(jumpWin, 2, w - 14, "%zu dirs", filtered.size());
+    wattroff(jumpWin, A_DIM);
+
+    if (all.empty()) {
+      wattron(jumpWin, A_ITALIC | COLOR_PAIR(27));
+      mvwprintw(jumpWin, h / 2, 3, "No directory history yet - browse around first");
+      wattroff(jumpWin, A_ITALIC | COLOR_PAIR(27));
+    } else if (filtered.empty()) {
+      wattron(jumpWin, A_ITALIC | COLOR_PAIR(27));
+      mvwprintw(jumpWin, h / 2, 3, "No matching directories");
+      wattroff(jumpWin, A_ITALIC | COLOR_PAIR(27));
+    } else {
+      for (int row = 0; row < listRows; ++row) {
+        size_t idx = scroll + row;
+        if (idx >= filtered.size())
+          break;
+        int lineY = 4 + row;
+        bool isSel = (idx == selected);
+        const auto& entry = filtered[idx];
+
+        char scoreBuf[16];
+        std::snprintf(scoreBuf, sizeof(scoreBuf), "%6.1f", entry.score);
+        std::string pathStr = displayPath(entry.path);
+        int maxPathW = w - 14;
+        if ((int)utf8_length(pathStr) > maxPathW)
+          pathStr = utf8_safe_truncate_left(pathStr, maxPathW);
+
+        if (isSel) {
+          wattron(jumpWin, COLOR_PAIR(6) | A_BOLD);
+          for (int j = 1; j < w - 1; ++j)
+            mvwaddch(jumpWin, lineY, j, ' ');
+        }
+        mvwprintw(jumpWin, lineY, 2, "%s  %s", scoreBuf, pathStr.c_str());
+        if (isSel)
+          wattroff(jumpWin, COLOR_PAIR(6) | A_BOLD);
+      }
+    }
+
+    wattron(jumpWin, A_DIM);
+    mvwprintw(jumpWin, h - 2, 2, "[Enter] Jump  [Esc] Close  [Up/Down] Select");
+    wattroff(jumpWin, A_DIM);
+    wrefresh(jumpWin);
+
+    int ch = wgetch(jumpWin);
+    if (ch == ERR)
+      continue;
+    if (ch == 27)
+      break;
+    if (ch == KEY_UP || ch == 16) { // Up / Ctrl+P
+      if (selected > 0)
+        selected--;
+      continue;
+    }
+    if (ch == KEY_DOWN || ch == 14) { // Down / Ctrl+N
+      if (selected + 1 < filtered.size())
+        selected++;
+      continue;
+    }
+    if (ch == 10 || ch == KEY_ENTER) {
+      if (!filtered.empty() && selected < filtered.size()) {
+        fs::path target = filtered[selected].path;
+        std::error_code ec;
+        if (fs::is_directory(target, ec)) {
+          changeDirectory(target, true);
+          setStatus("Jumped to " + displayPath(target.string()));
+        } else {
+          setStatus("Directory no longer exists: " + displayPath(target.string()));
+        }
+        break;
+      }
+      continue;
+    }
+    if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
+      if (!query.empty()) {
+        // Remove one whole UTF-8 codepoint.
+        while (!query.empty() && (static_cast<unsigned char>(query.back()) & 0xC0) == 0x80)
+          query.pop_back();
+        if (!query.empty())
+          query.pop_back();
+        refilter = true;
+      }
+      continue;
+    }
+    if (ch >= 32 && ch < 257 && ch != 127) { // printable input, incl. UTF-8 bytes
+      query += static_cast<char>(ch);
+      refilter = true;
+    }
+  }
+
+  delwin(jumpWin);
+  updateLayout();
+}
+
 void FileManager::drawPermissionsOverlay() {
   clearDirectRender();
   if (currentFiles.empty() || selectedIndex >= currentFiles.size())
@@ -1287,6 +1463,7 @@ void FileManager::drawHelpOverlay() {
                                      {"e", "Extract archive / Empty trash"},
                                      {"n", "Create file (name) or dir (name/)"},
                                      {"z", "Compress to zip archive"},
+                                     {"Z", "Frecency jump to directory (zoxide)"},
                                      {"Ctrl+D", "Drag & drop out files (ripdrag)"},
                                      {"U", "Visual disk usage (ncdu mode)"},
                                      {".", "Toggle hidden (dot) files"}};

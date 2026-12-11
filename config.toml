@@ -11,6 +11,10 @@ sort_mode = "name"
 # Default view mode: "columns" (classic Miller columns) or "grid" (2D horizontal icon grid)
 view_mode = "columns"
 
+# Track visited directories for the Z frecency jump overlay.
+# Uses your shell's zoxide database when zoxide is installed, otherwise a local store.
+frecency = true
+
 [layout]
 # Width percentages for the parent and current columns in normal mode (must sum to < 1.0)
 parent_width = 0.18

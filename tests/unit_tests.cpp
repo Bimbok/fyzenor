@@ -2,6 +2,7 @@
 #include "utils.h"
 #include "file_entry.h"
 #include "undo_history.h"
+#include "frecency.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -597,6 +598,150 @@ static void testUndoRedoDirectoryTree() {
   fs::remove_all(dir);
 }
 
+static void testFrecencyScoring() {
+  const uint64_t now = 10000000; // large enough that WEEK*4 stays positive
+  const uint64_t HOUR = 3600, DAY = 24 * 3600, WEEK = 7 * DAY;
+
+  TEST_CHECK(FrecencyStore::computeScore(10.0, now, now) == 40.0);
+  TEST_CHECK(FrecencyStore::computeScore(10.0, now - HOUR + 1, now) == 40.0);
+  TEST_CHECK(FrecencyStore::computeScore(10.0, now - HOUR, now) == 20.0);
+  TEST_CHECK(FrecencyStore::computeScore(10.0, now - DAY + 1, now) == 20.0);
+  TEST_CHECK(FrecencyStore::computeScore(10.0, now - DAY, now) == 5.0);
+  TEST_CHECK(FrecencyStore::computeScore(10.0, now - WEEK + 1, now) == 5.0);
+  TEST_CHECK(FrecencyStore::computeScore(10.0, now - WEEK, now) == 2.5);
+  TEST_CHECK(FrecencyStore::computeScore(10.0, 0, now) == 2.5);
+
+  // Clock skew must not produce negative ages or absurd scores.
+  TEST_CHECK(FrecencyStore::computeScore(10.0, now + 5000, now) == 40.0);
+
+  // A moderately used recent directory outranks a heavily used stale one.
+  double recent = FrecencyStore::computeScore(10.0, now - 60, now);
+  double stale = FrecencyStore::computeScore(50.0, now - WEEK * 4, now);
+  TEST_CHECK(recent > stale);
+}
+
+static void testFrecencyMatching() {
+  using Terms = std::vector<std::string>;
+  TEST_CHECK(FrecencyStore::splitTerms("  Foo   bar ").size() == 2);
+  TEST_CHECK(FrecencyStore::splitTerms("").empty());
+
+  TEST_CHECK(FrecencyStore::matches("/foo/bar", {}));
+  TEST_CHECK(FrecencyStore::matches("/foo/bar", Terms{"bar"}));
+  TEST_CHECK(FrecencyStore::matches("/foo/bar", Terms{"fo", "ba"}));
+  TEST_CHECK(FrecencyStore::matches("/FOO/BAR", Terms{"foo", "bar"})); // case-insensitive
+  TEST_CHECK(!FrecencyStore::matches("/bar/foo", Terms{"fo", "ba"}));  // order matters
+  TEST_CHECK(!FrecencyStore::matches("/bar/foo", Terms{"bar"}));       // last term = basename
+  TEST_CHECK(FrecencyStore::matches("/foo/bar", Terms{"foo/bar"}));
+  TEST_CHECK(!FrecencyStore::matches("/foo/bar/baz", Terms{"foo/bar"}));
+  TEST_CHECK(FrecencyStore::matches("/home/user/fyzenor", Terms{"fyze"}));
+  TEST_CHECK(!FrecencyStore::matches("/home/user/fyzenor", Terms{"nope"}));
+}
+
+static void testFrecencyLocalStore() {
+  fs::path dir = fs::temp_directory_path() / "fyzenor_frecency_test";
+  fs::remove_all(dir);
+  fs::path dataA = dir / "alpha";
+  fs::path dataB = dir / "beta";
+  fs::create_directories(dataA);
+  fs::create_directories(dataB);
+  fs::path dbFile = dir / "db" / "frecency";
+
+  {
+    FrecencyStore store(dbFile, false);
+    TEST_CHECK(!store.usingZoxide());
+    TEST_CHECK(store.ranked().empty());
+
+    store.add(dataA);
+    store.add(dataB);
+    store.add(dataB);
+    store.add(dir / "does-not-exist"); // ignored
+
+    auto ranked = store.ranked();
+    TEST_CHECK(ranked.size() == 2);
+    TEST_CHECK(ranked[0].path == dataB.string());
+    TEST_CHECK(ranked[0].rank == 2.0);
+    TEST_CHECK(ranked[1].rank == 1.0);
+    TEST_CHECK(ranked[0].score > ranked[1].score);
+
+    store.save();
+    TEST_CHECK(fs::exists(dbFile));
+  }
+
+  // State survives a restart.
+  {
+    FrecencyStore store(dbFile, false);
+    auto ranked = store.ranked();
+    TEST_CHECK(ranked.size() == 2);
+    TEST_CHECK(ranked[0].path == dataB.string());
+    TEST_CHECK(ranked[0].rank == 2.0);
+    store.add(dataA);
+    store.save();
+  }
+  {
+    FrecencyStore store(dbFile, false);
+    auto ranked = store.ranked();
+    TEST_CHECK(ranked.size() == 2);
+    TEST_CHECK(ranked[0].path == dataA.string()); // now tied and recently visited
+    TEST_CHECK(ranked[0].rank == 2.0);
+  }
+
+  // Paths with spaces and tabs-adjacent characters round-trip correctly.
+  fs::path spaced = dir / "with space";
+  fs::create_directories(spaced);
+  {
+    FrecencyStore store(dbFile, false);
+    store.add(spaced);
+    store.save();
+  }
+  {
+    FrecencyStore store(dbFile, false);
+    bool found = false;
+    for (const auto& e : store.ranked()) {
+      if (e.path == spaced.string())
+        found = true;
+    }
+    TEST_CHECK(found);
+  }
+
+  fs::remove_all(dir);
+}
+
+static void testFrecencyAging() {
+  fs::path dir = fs::temp_directory_path() / "fyzenor_frecency_aging";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+
+  // Write an over-budget database directly, then let load() age it down.
+  fs::path dbFile = dir / "frecency";
+  {
+    std::ofstream out(dbFile);
+    // 20 entries of rank 1000 each = 20000 > MAX_AGE (10000)
+    for (int i = 0; i < 20; ++i) {
+      fs::create_directories(dir / ("d" + std::to_string(i)));
+      out << "1000.0\t" << FrecencyStore::now() << "\t" << (dir / ("d" + std::to_string(i))).string()
+          << "\n";
+    }
+    // One weak entry that should be dropped by aging.
+    fs::create_directories(dir / "weak");
+    out << "1.0\t" << FrecencyStore::now() << "\t" << (dir / "weak").string() << "\n";
+  }
+
+  FrecencyStore store(dbFile, false);
+  auto ranked = store.ranked();
+  double total = 0.0;
+  bool weakPresent = false;
+  for (const auto& e : ranked) {
+    total += e.rank;
+    if (e.path == (dir / "weak").string())
+      weakPresent = true;
+    TEST_CHECK(e.rank >= 1.0);
+  }
+  TEST_CHECK(!weakPresent);
+  TEST_CHECK(total <= FrecencyStore::MAX_AGE);
+
+  fs::remove_all(dir);
+}
+
 int main() {
   testUtf8AndTruncation();
   testShellEscapeAndFuzzyAndUrl();
@@ -612,6 +757,10 @@ int main() {
   testUndoRedoCopyUsesTrash();
   testUndoRedoDirectoryTree();
   testUndoHistoryStackRules();
+  testFrecencyScoring();
+  testFrecencyMatching();
+  testFrecencyLocalStore();
+  testFrecencyAging();
   std::cout << "All fyzenor unit tests passed!" << std::endl;
   return 0;
 }

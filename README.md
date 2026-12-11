@@ -46,6 +46,8 @@ Exhaustive reference guides, TOML configuration schemas, Lua API specifications,
 - **Shell Auto-CD Integration (`--shell-init`)**: Native wrapper generators for **Bash**, **Zsh**, **Fish**, and **Nushell** allowing `fy` / `fyzenor` to `cd` into your final browsed directory on `q` exit (or stay put with `Q`).
 - **Embedded Lua Plugin Engine**: Extend Fyzenor without recompiling C++ using Lua `5.4+` / `5.5` scripts in `~/.config/fyzenor/plugins/`.
 - **Non-Blocking Operations & Task Controls**: Background copy, move, delete, zip, extract, and directory sizing with pause/resume controls (`w`), delta copy resumption, Freedesktop per-partition trash (`d` / `T` / `u`), visual `ncdu`-style disk usage (`U`), and dual-pane mode (`F2`).
+- **Frecency Directory Jump (`Z`)**: Zoxide-style ranked directory jumping (`frequency × recency`) with an interactive type-to-filter overlay. Shares your shell's **zoxide** database when `zoxide` is installed, and falls back to an identical built-in store (`~/.local/share/fyzenor/frecency`) when it is not.
+- **Undo / Redo (`u` / `R`)**: Reverse and replay renames, bulk renames, moves, and pastes. Copy undo trashes the duplicate instead of deleting it, and overwrite-pastes are never treated as undoable copies.
 - **Modular C++17 Core**: Clean split architecture backed by `fyzenor_core`, POSIX process-group cancellation for `ripgrep` search, `inotify` live reload, and automated CTest unit coverage.
 
 Full details for every feature are available at **[fyzenor.vercel.app](https://fyzenor.vercel.app/)**.
@@ -64,7 +66,7 @@ The installer checks system dependencies, compiles with CMake (`fyzenor_core` + 
 
 ### Manual Build from Source
 
-Prerequisites: a C++17 compiler (`g++`/`clang++`), `cmake`, `libncursesw5-dev` (or `ncurses`), and `lua` (`5.4` or `5.5` development headers). Optional runtime tools: `ffmpeg`, `bat`, `ripgrep`, `zip`, `lazygit`, and `xclip`/`wl-copy`.
+Prerequisites: a C++17 compiler (`g++`/`clang++`), `cmake`, `libncursesw5-dev` (or `ncurses`), and `lua` (`5.4` or `5.5` development headers). Optional runtime tools: `ffmpeg`, `bat`, `ripgrep`, `zip`, `lazygit`, `zoxide`, and `xclip`/`wl-copy`.
 
 ```bash
 git clone https://github.com/Bimbok/fyzenor.git
@@ -148,6 +150,7 @@ See the [Neovim Integration Guide](https://fyzenor.vercel.app/) for full `opts`,
 | `n` / `r` / `d` / `D` | Create / Rename / Move to Trash / Permanent Delete |
 | `u` / `R` | Undo / Redo file operations (rename, bulk rename, move, paste) |
 | `/` / `Ctrl+F` | Filter current directory / Content search (`ripgrep`) |
+| `Z` | Frecency jump to a frequently / recently used directory |
 | `U` / `w` / `T` | Visual Disk Usage / Task Queue / Trash Manager |
 | `q` / `Q` | Quit (`q` syncs shell CWD if wrapped; `Q` exits without changing CWD) |
 

@@ -6,6 +6,7 @@
 #include "async_task.h"
 #include "plugin_manager.h"
 #include "undo_history.h"
+#include "frecency.h"
 
 #include <atomic>
 #include <chrono>
@@ -160,6 +161,8 @@ private:
 
   Clipboard clipboard;
   UndoHistory undoHistory;
+  FrecencyStore frecencyStore;
+  fs::path lastFrecencyPath;
   std::string statusMessage;
   std::chrono::steady_clock::time_point statusTime;
   bool showHidden = false;
@@ -305,6 +308,8 @@ private:
   void handleGoForward();
 
   void drawHistoryOverlay();
+
+  void drawFrecencyOverlay();
 
   void drawPermissionsOverlay();
 

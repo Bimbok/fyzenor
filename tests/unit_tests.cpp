@@ -3,6 +3,7 @@
 #include "file_entry.h"
 #include "undo_history.h"
 #include "frecency.h"
+#include "git_status.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -742,6 +743,94 @@ static void testFrecencyAging() {
   fs::remove_all(dir);
 }
 
+static void testGitStatusParsing() {
+  // Outside a repository git prints nothing on stdout.
+  {
+    auto status = GitStatusParser::parse("");
+    TEST_CHECK(!status.isRepo);
+    TEST_CHECK(status.branchLabel().empty());
+    TEST_CHECK(GitStatusParser::badgeFor({}).empty());
+  }
+
+  // Branch, ahead/behind, and the different change kinds.
+  {
+    const std::string out =
+        "## main...origin/main [ahead 2, behind 1]\n"
+        "M  src/staged.cpp\n"
+        " M src/modified.cpp\n"
+        "MM src/both.cpp\n"
+        "A  src/added.cpp\n"
+        "?? newfile.txt\n"
+        "?? assets/\n"
+        "!! build/\n"
+        "UU conflicted.cpp\n";
+    auto status = GitStatusParser::parse(out);
+    TEST_CHECK(status.isRepo);
+    TEST_CHECK(status.branch == "main");
+    TEST_CHECK(status.ahead == 2 && status.behind == 1);
+    TEST_CHECK(status.branchLabel() == "main ↑2 ↓1");
+
+    TEST_CHECK(status.entries.at("src").staged);
+    TEST_CHECK(status.entries.at("src").modified);
+    TEST_CHECK(GitStatusParser::badgeFor(status.entries.at("src")) == "M");
+    TEST_CHECK(status.entries.at("newfile.txt").untracked);
+    TEST_CHECK(GitStatusParser::badgeFor(status.entries.at("newfile.txt")) == "?");
+    TEST_CHECK(status.entries.at("assets").untracked); // trailing slash stripped
+    TEST_CHECK(status.entries.count("build") == 0);    // ignored entries skipped
+    TEST_CHECK(status.entries.at("conflicted.cpp").conflict);
+    TEST_CHECK(GitStatusParser::badgeFor(status.entries.at("conflicted.cpp")) == "!");
+  }
+
+  // Staged-only and untracked-only badges and their colors.
+  {
+    auto status = GitStatusParser::parse("## dev\nA  added.cpp\n?? note.txt\n");
+    TEST_CHECK(status.branch == "dev");
+    TEST_CHECK(status.branchLabel() == "dev");
+    TEST_CHECK(GitStatusParser::badgeFor(status.entries.at("added.cpp")) == "+");
+    TEST_CHECK(GitStatusParser::badgeColorFor(status.entries.at("added.cpp")) == 7);
+    TEST_CHECK(GitStatusParser::badgeColorFor(status.entries.at("note.txt")) == 15);
+    TEST_CHECK(GitStatusParser::badgeColorFor({true, false, false, true}) == 8);
+  }
+
+  // Detached HEAD, no commits yet, and rename targets.
+  {
+    auto detached = GitStatusParser::parse("## HEAD (no branch)\n");
+    TEST_CHECK(detached.branch == "detached");
+    auto fresh = GitStatusParser::parse("## No commits yet on main\n");
+    TEST_CHECK(fresh.branch == "main");
+    auto renamed = GitStatusParser::parse("## main\nR  old name.cpp -> new name.cpp\n");
+    TEST_CHECK(renamed.entries.count("new name.cpp") == 1);
+    TEST_CHECK(renamed.entries.count("old name.cpp") == 0);
+  }
+
+  // Quoted paths with spaces and escapes.
+  {
+    auto status = GitStatusParser::parse("## main\n M \"dir with space/my file.cpp\"\n");
+    TEST_CHECK(status.entries.count("dir with space") == 1);
+    TEST_CHECK(status.entries.at("dir with space").modified);
+    TEST_CHECK(GitStatusParser::unquotePath("\"a\\\"b\"") == "a\"b");
+    TEST_CHECK(GitStatusParser::unquotePath("plain.txt") == "plain.txt");
+  }
+
+  // Nested changes aggregate onto the top-level directory entry.
+  {
+    auto status = GitStatusParser::parse("## main\n M src/a/b/c.cpp\n?? src/x/y.txt\n");
+    TEST_CHECK(status.entries.size() == 1);
+    TEST_CHECK(status.entries.at("src").modified);
+    TEST_CHECK(status.entries.at("src").untracked);
+  }
+
+  // Repo-root-relative porcelain paths reduced to a subdirectory view.
+  {
+    auto status = GitStatusParser::parse(
+        "## main\n M src/a.cpp\n M other/b.cpp\n?? src/nested/deep.txt\n", "src/");
+    TEST_CHECK(status.entries.count("a.cpp") == 1);
+    TEST_CHECK(status.entries.count("nested") == 1);
+    TEST_CHECK(status.entries.count("other") == 0); // outside the viewed directory
+    TEST_CHECK(status.entries.at("a.cpp").modified);
+  }
+}
+
 int main() {
   testUtf8AndTruncation();
   testShellEscapeAndFuzzyAndUrl();
@@ -761,6 +850,7 @@ int main() {
   testFrecencyMatching();
   testFrecencyLocalStore();
   testFrecencyAging();
+  testGitStatusParsing();
   std::cout << "All fyzenor unit tests passed!" << std::endl;
   return 0;
 }

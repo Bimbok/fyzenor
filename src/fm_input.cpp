@@ -164,6 +164,7 @@ void FileManager::openFile() {
 
 void FileManager::run() {
   updateLayout();
+  requestGitStatus();
   bool needsRedraw = true;
 
   while (true) {
@@ -187,6 +188,10 @@ void FileManager::run() {
       if (!ensureValidCurrentPath()) {
         reloadAll();
       }
+      needsRedraw = true;
+    }
+    if (gitStatusDirty) {
+      gitStatusDirty = false;
       needsRedraw = true;
     }
 
@@ -321,6 +326,23 @@ void FileManager::run() {
         attron(COLOR_PAIR(3) | A_BOLD);
         printw(width < 65 ? " [DU] " : " [󰈐 DISK USAGE] ");
         attroff(COLOR_PAIR(3) | A_BOLD);
+      }
+
+      // Current git branch with ahead/behind counts (repo directories only)
+      {
+        std::string gitDir;
+        auto gs = currentGitStatus(&gitDir);
+        if (gs && gs->isRepo && gitDir == currentPath.string() && width >= 60) {
+          std::string label = gs->branchLabel();
+          if (!label.empty()) {
+            std::string seg = " \xee\x82\xa0 " + label + " ";
+            if (getcurx(stdscr) + (int)utf8_length(seg) < width - 12) {
+              attron(COLOR_PAIR(15) | A_BOLD);
+              printw("%s", seg.c_str());
+              attroff(COLOR_PAIR(15) | A_BOLD);
+            }
+          }
+        }
       }
 
       if (!multiSelection.empty() && width >= 40) {

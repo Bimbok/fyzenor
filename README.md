@@ -6,7 +6,7 @@
 
 **A fast, modular C++17 terminal file manager featuring synchronized Kitty Graphics previews, 2D media grid inspection, embedded Lua scripting, and native Neovim integration.**
 
-[![Version](https://img.shields.io/badge/Version-4.4.2-blue?style=for-the-badge)](https://github.com/Bimbok/fyzenor/releases)
+[![Version](https://img.shields.io/badge/Version-4.5.0-blue?style=for-the-badge)](https://github.com/Bimbok/fyzenor/releases)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?style=for-the-badge&logo=cplusplus)](https://isocpp.org/)
 [![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
 [![Documentation](https://img.shields.io/badge/Docs-fyzenor.vercel.app-0ea5e9?style=for-the-badge)](https://fyzenor.vercel.app/)
@@ -48,6 +48,7 @@ Exhaustive reference guides, TOML configuration schemas, Lua API specifications,
 - **Non-Blocking Operations & Task Controls**: Background copy, move, delete, zip, extract, and directory sizing with pause/resume controls (`w`), delta copy resumption, Freedesktop per-partition trash (`d` / `T` / `u`), visual `ncdu`-style disk usage (`U`), and dual-pane mode (`F2`).
 - **Frecency Directory Jump (`Z`)**: Zoxide-style ranked directory jumping (`frequency × recency`) with an interactive type-to-filter overlay. Shares your shell's **zoxide** database when `zoxide` is installed, and falls back to an identical built-in store (`~/.local/share/fyzenor/frecency`) when it is not.
 - **Undo / Redo (`u` / `R`)**: Reverse and replay renames, bulk renames, moves, and pastes. Copy undo trashes the duplicate instead of deleting it, and overwrite-pastes are never treated as undoable copies.
+- **Git Status Integration**: Per-file badges in the listing (`M` modified, `+` staged, `?` untracked, `!` conflict — directories aggregate changes beneath them) plus the current branch with ahead/behind counts in the status bar, computed asynchronously off the UI thread (`git_status` in `config.toml`).
 - **Modular C++17 Core**: Clean split architecture backed by `fyzenor_core`, POSIX process-group cancellation for `ripgrep` search, `inotify` live reload, and automated CTest unit coverage.
 
 Full details for every feature are available at **[fyzenor.vercel.app](https://fyzenor.vercel.app/)**.

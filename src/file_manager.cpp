@@ -304,6 +304,7 @@ FileManager::FileManager(const std::string& startPath, const std::string& choose
 
   sizeWorker = std::thread(&FileManager::processSizeQueue, this);
   previewWorker = std::thread(&FileManager::processPreviewWorker, this);
+  gitWorker = std::thread(&FileManager::processGitStatusWorker, this);
   // A small pool keeps the grid view filling in parallel instead of one
   // thumbnail subprocess at a time.
   const int GRID_WORKER_COUNT = 3;
@@ -445,9 +446,11 @@ FileManager::~FileManager() {
 
   stopWorker = true;
   stopGridThumbnailWorker = true;
+  stopGitWorker = true;
   queueCv.notify_all();
   previewCv.notify_all();
   gridThumbnailCv.notify_all();
+  gitCv.notify_all();
 
   cancelSearch();
 
@@ -455,6 +458,8 @@ FileManager::~FileManager() {
     sizeWorker.join();
   if (previewWorker.joinable())
     previewWorker.join();
+  if (gitWorker.joinable())
+    gitWorker.join();
   for (auto& worker : gridThumbnailWorkers) {
     if (worker.joinable())
       worker.join();
@@ -1457,6 +1462,7 @@ void FileManager::reloadAll() {
     }
   }
   updateInotifyWatches();
+  requestGitStatus();
 }
 
 void FileManager::toggleHidden() {

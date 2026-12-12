@@ -15,6 +15,10 @@ view_mode = "columns"
 # Uses your shell's zoxide database when zoxide is installed, otherwise a local store.
 frecency = true
 
+# Show per-file git status badges (M modified, + staged, ? untracked, ! conflict)
+# and the current branch with ahead/behind counts in the status bar.
+git_status = true
+
 [layout]
 # Width percentages for the parent and current columns in normal mode (must sum to < 1.0)
 parent_width = 0.18

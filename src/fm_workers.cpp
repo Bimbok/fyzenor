@@ -830,6 +830,91 @@ void FileManager::processPreviewWorker() {
   }
 }
 
+void FileManager::requestGitStatus() {
+  if (!configGitStatus || isTrashMode)
+    return;
+  {
+    std::lock_guard<std::mutex> lock(gitJobMutex);
+    gitJobDir = currentPath.string();
+    gitJobPending = true;
+    gitJobId++;
+  }
+  gitCv.notify_one();
+}
+
+std::shared_ptr<GitRepoStatus> FileManager::currentGitStatus(std::string* outDir) {
+  std::lock_guard<std::mutex> lock(gitResultMutex);
+  if (outDir)
+    *outDir = gitStatusDir;
+  return gitStatusSnapshot;
+}
+
+void FileManager::processGitStatusWorker() {
+  while (!stopGitWorker) {
+    std::string dir;
+    long long id;
+    {
+      std::unique_lock<std::mutex> lock(gitJobMutex);
+      gitCv.wait(lock, [this] { return gitJobPending || stopGitWorker; });
+      if (stopGitWorker)
+        break;
+      dir = gitJobDir;
+      id = gitJobId.load();
+      gitJobPending = false;
+    }
+    if (dir.empty())
+      continue;
+
+    // Porcelain paths are repo-root relative, so also resolve the toplevel and
+    // reduce them to directory-local entries. The pathspec keeps the work
+    // limited to this directory's contents, which keeps large repos cheap.
+    std::string cmd = "git -C " + escapeShellArg(dir) +
+                      " rev-parse --show-toplevel 2>/dev/null && git -C " + escapeShellArg(dir) +
+                      " status --porcelain=v1 --branch --untracked-files=normal -- . "
+                      "2>/dev/null < /dev/null";
+    std::string output;
+    FILE* pipe = popen(cmd.c_str(), "r");
+    if (pipe) {
+      char buf[4096];
+      while (fgets(buf, sizeof(buf), pipe)) {
+        if (stopGitWorker)
+          break;
+        output += buf;
+      }
+      pclose(pipe);
+    }
+
+    // First line is the repository root; the rest is the status report.
+    std::string root;
+    size_t firstNl = output.find('\n');
+    if (firstNl != std::string::npos) {
+      root = output.substr(0, firstNl);
+      output = output.substr(firstNl + 1);
+    } else {
+      output.clear();
+    }
+
+    std::string prefix;
+    if (!root.empty() && dir != root && dir.rfind(root, 0) == 0) {
+      prefix = dir.substr(root.size());
+      while (!prefix.empty() && prefix.front() == '/')
+        prefix.erase(prefix.begin());
+      if (!prefix.empty())
+        prefix += "/";
+    }
+
+    auto status = std::make_shared<GitRepoStatus>(GitStatusParser::parse(output, prefix));
+    {
+      std::lock_guard<std::mutex> lock(gitResultMutex);
+      if (id != gitJobId.load())
+        continue; // a newer directory was requested meanwhile
+      gitStatusSnapshot = std::move(status);
+      gitStatusDir = dir;
+      gitStatusDirty = true;
+    }
+  }
+}
+
 void FileManager::processGridThumbnailWorker() {
   while (!stopGridThumbnailWorker) {
     std::string filePath;

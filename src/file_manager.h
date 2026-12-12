@@ -7,6 +7,7 @@
 #include "plugin_manager.h"
 #include "undo_history.h"
 #include "frecency.h"
+#include "git_status.h"
 
 #include <atomic>
 #include <chrono>
@@ -284,6 +285,23 @@ private:
   std::atomic<bool> stopInotify{false};
   std::atomic<bool> inotifyTriggered{false};
   std::atomic<bool> devicesTriggered{false};
+
+  // Async Git Status State (worker produces snapshots, UI only reads them)
+  std::thread gitWorker;
+  std::atomic<bool> stopGitWorker{false};
+  std::mutex gitJobMutex;
+  std::condition_variable gitCv;
+  std::string gitJobDir;
+  std::atomic<long long> gitJobId{0};
+  bool gitJobPending = false;
+  std::mutex gitResultMutex;
+  std::shared_ptr<GitRepoStatus> gitStatusSnapshot;
+  std::string gitStatusDir;
+  std::atomic<bool> gitStatusDirty{false};
+
+  void requestGitStatus();
+  void processGitStatusWorker();
+  std::shared_ptr<GitRepoStatus> currentGitStatus(std::string* outDir = nullptr);
 
   // Async Background Tasks State
   std::vector<std::shared_ptr<AsyncTask>> activeTasks;

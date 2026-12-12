@@ -75,13 +75,14 @@ std::string configViewMode = "columns";
 volatile sig_atomic_t g_terminationSignal = 0;
 bool configGridThumbnails = true;
 bool configFrecency = true;
+bool configGitStatus = true;
 double configParentWidth = 0.18;
 double configCurrentWidth = 0.32;
 bool configHidePreview = false;
 bool configHideParent = false;
 bool configHidePinned = false;
 std::chrono::steady_clock::time_point globalStartTime;
-extern const std::string FYZENOR_VERSION = "4.4.2";
+extern const std::string FYZENOR_VERSION = "4.5.0";
 
 std::string g_icon_dir = " ";
 std::string g_icon_video = " ";
@@ -1210,7 +1211,8 @@ void loadConfiguration() {
           << "[general]\n"
           << "show_hidden = false\n"
           << "sort_mode = \"name\" # \"name\", \"size\", or \"date\"\n"
-          << "frecency = true # Track visited directories for the Z jump overlay\n\n"
+          << "frecency = true # Track visited directories for the Z jump overlay\n"
+          << "git_status = true # Show per-file git badges and branch in the status bar\n\n"
           << "[layout]\n"
           << "parent_width = 0.18\n"
           << "current_width = 0.32\n"
@@ -1332,6 +1334,8 @@ void loadConfiguration() {
         configGridThumbnails = (val == "true");
       } else if (key == "frecency") {
         configFrecency = (val == "true");
+      } else if (key == "git_status") {
+        configGitStatus = (val == "true");
       }
     } else if (section == "layout") {
       if (key == "parent_width") {

@@ -31,6 +31,7 @@ extern std::string configSortMode;
 extern std::string configViewMode;
 extern bool configGridThumbnails;
 extern bool configFrecency;
+extern bool configGitStatus;
 extern double configParentWidth;
 extern double configCurrentWidth;
 extern bool configHidePreview;

@@ -1079,6 +1079,39 @@ void FileManager::drawPane(WINDOW* win, const fs::path& panePath, const std::vec
       }
     }
 
+    // Git status badge for this entry (and directories containing changes).
+    if (!paneIsTrashMode) {
+      std::string gitDir;
+      auto gs = currentGitStatus(&gitDir);
+      if (gs && gs->isRepo && gitDir == panePath.string()) {
+        auto gitIt = gs->entries.find(file.name);
+        if (gitIt != gs->entries.end()) {
+          std::string badge = GitStatusParser::badgeFor(gitIt->second);
+          if (!badge.empty()) {
+            int ds = showRightBlock ? (winW - rightBlockWidth - 2) : (winW - 1);
+            int curXb = getcurx(win);
+            if (curXb + 3 < ds) {
+              // Preserve the current attributes (selection background, bold,
+              // dim) so the gap and date columns keep the row's styling.
+              attr_t savedAttrs = 0;
+              short savedPair = 0;
+              wattr_get(win, &savedAttrs, &savedPair, nullptr);
+              int gitPair = GitStatusParser::badgeColorFor(gitIt->second);
+              short gitFg = 0, gitBg = 0, curFg = 0, curBg = 0;
+              pair_content(gitPair, &gitFg, &gitBg);
+              pair_content(savedPair, &curFg, &curBg);
+              // Keep the row's own background (e.g. selection highlight) behind
+              // the badge instead of punching a hole in the bar.
+              int usePair = (curBg >= 0) ? get_or_create_color_pair(gitFg, curBg) : gitPair;
+              wattron(win, COLOR_PAIR(usePair) | A_BOLD);
+              wprintw(win, " %s", badge.c_str());
+              wattr_set(win, savedAttrs, savedPair, nullptr);
+            }
+          }
+        }
+      }
+    }
+
     // Explicitly clear the gap between filename/symlink and the date/size string
     int dateStart = showRightBlock ? (winW - rightBlockWidth - 2) : (winW - 1);
     int curY, curX;

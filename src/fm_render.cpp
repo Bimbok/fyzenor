@@ -2104,6 +2104,9 @@ void FileManager::drawPreview() {
             cachedImgH = it->second.h;
             cachedPath = file.path.string();
             requestedPath = file.path.string();
+            // Keep look-ahead advancing even when the preview is served from
+            // the session cache and no new request is issued.
+            queueImageLookAhead(maxH - (contentStart + 1), maxW);
           }
         }
         if (cachedPath == file.path.string())

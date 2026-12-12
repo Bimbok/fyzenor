@@ -208,6 +208,11 @@ private:
     long long reqId;
   };
   std::unique_ptr<PreviewJob> nextPreviewJob;
+  // Low-priority look-ahead jobs for images around the cursor, so the next
+  // preview is usually already decoded before the user moves to it.
+  std::deque<PreviewJob> prefetchQueue;
+  std::string lookAheadPath;
+  void queueImageLookAhead(int previewHeight, int previewWidth);
   std::condition_variable previewCv;
   std::thread previewWorker;
 
@@ -240,9 +245,10 @@ private:
   std::unordered_map<std::string, GridThumbnail> gridThumbnailMap;
   std::mutex gridThumbnailMutex;
   std::deque<std::string> gridThumbnailQueue;
+  std::deque<std::string> gridThumbnailLru;
   std::set<std::string> gridThumbnailPending;
   std::condition_variable gridThumbnailCv;
-  std::thread gridThumbnailWorker;
+  std::vector<std::thread> gridThumbnailWorkers;
   std::atomic<bool> stopGridThumbnailWorker{false};
   std::atomic<bool> gridThumbnailReady{false};
 
@@ -415,6 +421,11 @@ public:
                          int previewWidth);
 
   void processPreviewWorker();
+
+  // Shared by explicit previews and look-ahead prefetching. Produces a
+  // letterboxed PNG thumbnail, returning its base64 payload and dimensions.
+  bool generateImageThumbnail(const std::string& path, int targetW, int targetH,
+                              std::string& outB64, int& outW, int& outH);
 
   void processGridThumbnailWorker();
 

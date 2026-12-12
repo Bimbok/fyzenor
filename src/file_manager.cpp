@@ -304,7 +304,12 @@ FileManager::FileManager(const std::string& startPath, const std::string& choose
 
   sizeWorker = std::thread(&FileManager::processSizeQueue, this);
   previewWorker = std::thread(&FileManager::processPreviewWorker, this);
-  gridThumbnailWorker = std::thread(&FileManager::processGridThumbnailWorker, this);
+  // A small pool keeps the grid view filling in parallel instead of one
+  // thumbnail subprocess at a time.
+  const int GRID_WORKER_COUNT = 3;
+  for (int i = 0; i < GRID_WORKER_COUNT; ++i) {
+    gridThumbnailWorkers.emplace_back(&FileManager::processGridThumbnailWorker, this);
+  }
   initInotify();
 
   std::string targetSelection = "";
@@ -450,8 +455,10 @@ FileManager::~FileManager() {
     sizeWorker.join();
   if (previewWorker.joinable())
     previewWorker.join();
-  if (gridThumbnailWorker.joinable())
-    gridThumbnailWorker.join();
+  for (auto& worker : gridThumbnailWorkers) {
+    if (worker.joinable())
+      worker.join();
+  }
 
   stopInotify = true;
   if (inotifyFd >= 0) {

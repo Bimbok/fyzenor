@@ -354,7 +354,7 @@ void FileManager::insertSessionImageCacheLocked(const std::string& path, const s
 
 bool FileManager::readPreviewCommandOutput(const std::string& cmd, long long reqId,
                                            std::vector<std::string>& lines, int maxLines) {
-  FILE* pipe = popen(cmd.c_str(), "r");
+  FILE* pipe = popen(("( " + cmd + " ) < /dev/null").c_str(), "r");
   if (!pipe)
     return false;
 
@@ -384,6 +384,8 @@ void FileManager::startAsyncPreview(const std::string& path, PreviewType type, i
   requestedPath = path;
 
   if (type == PreviewType::IMAGE) {
+    queueImageLookAhead(previewHeight, previewWidth);
+
     auto it = sessionImageCache.find(path);
     if (it != sessionImageCache.end()) {
       touchSessionImageCacheLocked(path);
@@ -392,6 +394,7 @@ void FileManager::startAsyncPreview(const std::string& path, PreviewType type, i
       cachedImgH = it->second.h;
       cachedPath = path;
       imageReady = true;
+      previewCv.notify_one();
       return;
     }
   }
@@ -401,22 +404,168 @@ void FileManager::startAsyncPreview(const std::string& path, PreviewType type, i
   previewCv.notify_one();
 }
 
+void FileManager::queueImageLookAhead(int previewHeight, int previewWidth) {
+  // Callers must hold previewMutex and be on the UI thread (this reads
+  // currentFiles/selectedIndex). Rebuilt only when the requested image changes,
+  // including cache hits served directly by drawPreview, so look-ahead keeps
+  // advancing as the user moves through a directory.
+  if (requestedPath == lookAheadPath)
+    return;
+  lookAheadPath = requestedPath;
+
+  prefetchQueue.clear();
+  if (currentFiles.empty() || selectedIndex >= currentFiles.size())
+    return;
+
+  auto isMediaFile = [](const FileEntry& fe) {
+    if (fe.is_directory)
+      return false;
+    std::string e = fe.extension;
+    std::transform(e.begin(), e.end(), e.begin(),
+                   [](unsigned char c) { return (char)std::tolower(c); });
+    return IMAGE_EXTS.count(e) > 0 || VIDEO_EXTS.count(e) > 0;
+  };
+  auto queueLookAhead = [&](size_t idx) {
+    const FileEntry& fe = currentFiles[idx];
+    if (!isMediaFile(fe))
+      return;
+    if (sessionImageCache.find(fe.path.string()) != sessionImageCache.end())
+      return;
+    prefetchQueue.push_back(PreviewJob{fe.path.string(), PreviewType::IMAGE, previewHeight,
+                                       previewWidth, requestID.load()});
+  };
+
+  const size_t LOOKAHEAD = 3;
+  for (size_t d = 1; d <= LOOKAHEAD; ++d) {
+    if (selectedIndex + d < currentFiles.size())
+      queueLookAhead(selectedIndex + d);
+    if (selectedIndex >= d)
+      queueLookAhead(selectedIndex - d);
+  }
+  if (!prefetchQueue.empty())
+    previewCv.notify_one();
+}
+
+bool FileManager::generateImageThumbnail(const std::string& path, int targetW, int targetH,
+                                         std::string& outB64, int& outW, int& outH) {
+  outB64.clear();
+  outW = 0;
+  outH = 0;
+
+  std::string ext = fs::path(path).extension().string();
+  std::transform(ext.begin(), ext.end(), ext.begin(),
+                 [](unsigned char c) { return (char)std::tolower(c); });
+  bool isVid = VIDEO_EXTS.count(ext) > 0;
+
+  bool inCache = isFyzenorCachePath(path);
+  bool inTrash = isTrashPath(path);
+  bool noDiskCache = inCache || inTrash;
+  std::string cachePath;
+  if (inCache && (IMAGE_EXTS.count(ext) > 0) && fs::exists(path)) {
+    cachePath = path;
+  } else if (noDiskCache) {
+    cachePath = PREVIEW_TEMP;
+  } else {
+    cachePath = getCachePath(path, targetW, targetH);
+  }
+
+  // Fast path: Kitty expects PNG data (f=100), so a PNG that already fits the
+  // preview box can be transmitted as-is without spawning ffmpeg at all.
+  if (!isVid && ext == ".png") {
+    int srcW = 0, srcH = 0;
+    if (getImageDimensions(path, srcW, srcH) && srcW > 0 && srcH > 0 && srcW <= targetW &&
+        srcH <= targetH) {
+      std::ifstream direct(path, std::ios::binary);
+      if (direct) {
+        std::vector<unsigned char> buf((std::istreambuf_iterator<char>(direct)), {});
+        if (!buf.empty()) {
+          outB64 = base64_encode(buf.data(), buf.size());
+          outW = srcW;
+          outH = srcH;
+          return true;
+        }
+      }
+    }
+  }
+
+  if (!noDiskCache && cachePath == (fs::path(getCacheDir()) / "thumb.png").string()) {
+    try {
+      fs::remove(cachePath);
+    } catch (...) {
+    }
+  }
+
+  if (!fs::exists(cachePath) || (noDiskCache && cachePath == PREVIEW_TEMP)) {
+    std::string scaleFilter = "scale=" + std::to_string(targetW) + ":" + std::to_string(targetH) +
+                              ":force_original_aspect_ratio=decrease";
+
+    // -threads 1 avoids thread-pool spin-up dominating tiny thumbnail jobs and
+    // -compression_level 1 trades slightly larger PNGs for much faster encoding.
+    std::string cmd;
+    if (isVid) {
+      cmd = "ffmpeg -nostdin -y -v error -skip_frame nokey -ss 00:00:00 -threads 1 -i " +
+            escapeShellArg(path) + " -vf " + escapeShellArg(scaleFilter) +
+            " -frames:v 1 -threads 1 -c:v png -compression_level 1 -f image2 " +
+            escapeShellArg(cachePath) + " > /dev/null 2>&1 < /dev/null";
+    } else {
+      cmd = "ffmpeg -nostdin -y -v error -threads 1 -i " + escapeShellArg(path) + " -vf " +
+            escapeShellArg(scaleFilter) +
+            " -frames:v 1 -threads 1 -c:v png -compression_level 1 -f image2 " +
+            escapeShellArg(cachePath) + " > /dev/null 2>&1 < /dev/null";
+    }
+    int res = system(cmd.c_str());
+    (void)res;
+  }
+
+  if (!fs::exists(cachePath))
+    return false;
+
+  // Read dimensions with the built-in header parser instead of spawning ffprobe.
+  getImageDimensions(cachePath, outW, outH);
+
+  std::ifstream file(cachePath, std::ios::binary);
+  if (!file)
+    return false;
+  std::vector<unsigned char> buffer((std::istreambuf_iterator<char>(file)), {});
+  if (buffer.empty())
+    return false;
+  outB64 = base64_encode(buffer.data(), buffer.size());
+  return !outB64.empty();
+}
+
 void FileManager::processPreviewWorker() {
   while (!stopWorker) {
     std::unique_ptr<PreviewJob> job;
+    bool isPrefetch = false;
     {
       std::unique_lock<std::mutex> lock(previewMutex);
-      previewCv.wait(lock, [this] { return nextPreviewJob != nullptr || stopWorker; });
+      previewCv.wait(lock, [this] {
+        return nextPreviewJob != nullptr || !prefetchQueue.empty() || stopWorker;
+      });
       if (stopWorker)
         break;
-      job = std::move(nextPreviewJob);
+      if (nextPreviewJob) {
+        job = std::move(nextPreviewJob);
+      } else {
+        job = std::make_unique<PreviewJob>(prefetchQueue.front());
+        prefetchQueue.pop_front();
+        isPrefetch = true;
+      }
     }
 
     if (!job)
       continue;
 
-    if (job->reqId != requestID)
+    if (isPrefetch) {
+      std::lock_guard<std::mutex> lock(previewMutex);
+      // Explicit requests always win over look-ahead work.
+      if (nextPreviewJob)
+        continue;
+      if (sessionImageCache.find(job->path) != sessionImageCache.end())
+        continue;
+    } else if (job->reqId != requestID) {
       continue;
+    }
 
     std::error_code jobEc;
     if (!fs::exists(job->path, jobEc))
@@ -438,99 +587,40 @@ void FileManager::processPreviewWorker() {
       if (targetH < 10)
         targetH = 10;
 
-      std::string ext = fs::path(job->path).extension().string();
-      std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-      bool isVid = VIDEO_EXTS.count(ext);
-
-      if (job->reqId != requestID)
+      if (!isPrefetch && job->reqId != requestID)
         continue;
-
-      bool inCache = isFyzenorCachePath(job->path);
-      bool inTrash = isTrashPath(job->path);
-      bool noDiskCache = inCache || inTrash;
-      std::string cachePath;
-      if (inCache && (IMAGE_EXTS.count(ext) > 0) && fs::exists(job->path)) {
-        cachePath = job->path;
-      } else if (noDiskCache) {
-        cachePath = PREVIEW_TEMP;
-      } else {
-        cachePath = getCachePath(job->path, targetW, targetH);
-      }
-
-      if (!noDiskCache && cachePath == (fs::path(getCacheDir()) / "thumb.png").string()) {
-        try {
-          fs::remove(cachePath);
-        } catch (...) {
-        }
-      }
-
-      if (!fs::exists(cachePath) || (noDiskCache && cachePath == PREVIEW_TEMP)) {
-        std::string scaleFilter = "scale=" + std::to_string(targetW) + ":" +
-                                  std::to_string(targetH) +
-                                  ":force_original_aspect_ratio=decrease";
-
-        std::string cmd;
-        if (isVid) {
-          cmd = "ffmpeg -y -v error -i " + escapeShellArg(job->path) + " -vf " +
-                escapeShellArg(scaleFilter) + " -frames:v 1 -f image2 " +
-                escapeShellArg(cachePath) + " > /dev/null 2>&1";
-        } else {
-          cmd = "ffmpeg -y -v error -i " + escapeShellArg(job->path) + " -vf " +
-                escapeShellArg(scaleFilter) + " -f image2 " + escapeShellArg(cachePath) +
-                " > /dev/null 2>&1";
-        }
-        int res = system(cmd.c_str());
-        (void)res;
-      }
-
-      if (job->reqId != requestID)
-        continue;
-
-      if (!fs::exists(cachePath)) {
-        std::lock_guard<std::mutex> lock(previewMutex);
-        if (job->reqId == requestID.load()) {
-          insertSessionImageCacheLocked(job->path, "", 0, 0);
-          cachedPath = job->path;
-          cachedBase64 = "";
-          imageReady = true;
-        }
-        continue;
-      }
 
       int finalW = 0, finalH = 0;
-      std::string probeCmd = "ffprobe -v error -select_streams v:0 -show_entries "
-                             "stream=width,height -of csv=s=x:p=0 " +
-                             escapeShellArg(cachePath) + " 2>/dev/null";
-      FILE* p = popen(probeCmd.c_str(), "r");
-      if (p) {
-        char buf[64];
-        if (fgets(buf, sizeof(buf), p)) {
-          sscanf(buf, "%dx%d", &finalW, &finalH);
-        }
-        pclose(p);
-      }
+      bool ok = generateImageThumbnail(job->path, targetW, targetH, b64, finalW, finalH);
 
-      if (job->reqId != requestID)
+      if (isPrefetch) {
+        // Populate the session cache only; never disturb the visible preview.
+        if (ok) {
+          std::lock_guard<std::mutex> lock(previewMutex);
+          insertSessionImageCacheLocked(job->path, b64, finalW, finalH);
+        }
         continue;
-
-      std::ifstream file(cachePath, std::ios::binary);
-      if (file) {
-        std::vector<unsigned char> buffer(std::istreambuf_iterator<char>(file), {});
-        b64 = base64_encode(buffer.data(), buffer.size());
       }
 
-      {
-        std::lock_guard<std::mutex> lock(previewMutex);
-        if (job->reqId == requestID.load()) {
-          cachedImgW = finalW;
-          cachedImgH = finalH;
-          cachedBase64 = b64;
-          insertSessionImageCacheLocked(job->path, b64, cachedImgW, cachedImgH);
-          cachedPath = job->path;
-          imageReady = true;
-        }
+      std::lock_guard<std::mutex> lock(previewMutex);
+      if (job->reqId != requestID.load())
+        continue;
+      if (!ok) {
+        insertSessionImageCacheLocked(job->path, "", 0, 0);
+        cachedPath = job->path;
+        cachedBase64 = "";
+        imageReady = true;
+        continue;
       }
+      cachedImgW = finalW;
+      cachedImgH = finalH;
+      cachedBase64 = b64;
+      insertSessionImageCacheLocked(job->path, b64, finalW, finalH);
+      cachedPath = job->path;
+      imageReady = true;
     } else if (job->type == PreviewType::TEXT) {
+      if (isPrefetch)
+        continue;
       std::string ext = fs::path(job->path).extension().string();
       for (auto& c : ext)
         c = tolower(c);
@@ -867,14 +957,16 @@ void FileManager::processGridThumbnailWorker() {
               : diskCachePng;
       std::string cmd;
       if (isVid) {
-        cmd = "ffmpeg -y -v error -ss 00:00:00 -i " + escapeShellArg(filePath) +
-              " -filter_complex " + escapeShellArg(filterComplex) +
-              " -map \"[hi]\" -frames:v 1 -pix_fmt rgba -c:v png " + escapeShellArg(targetPng) +
+        cmd = "ffmpeg -nostdin -y -v error -skip_frame nokey -ss 00:00:00 -threads 1 -i " +
+              escapeShellArg(filePath) + " -filter_complex " + escapeShellArg(filterComplex) +
+              " -map \"[hi]\" -frames:v 1 -pix_fmt rgba -c:v png -compression_level 1 -threads 1 " +
+              escapeShellArg(targetPng) +
               " -map \"[lo]\" -frames:v 1 -f rawvideo -pix_fmt rgb24 - 2>/dev/null";
       } else {
-        cmd = "ffmpeg -y -v error -i " + escapeShellArg(filePath) +
+        cmd = "ffmpeg -nostdin -y -v error -threads 1 -i " + escapeShellArg(filePath) +
               " -filter_complex " + escapeShellArg(filterComplex) +
-              " -map \"[hi]\" -frames:v 1 -pix_fmt rgba -c:v png " + escapeShellArg(targetPng) +
+              " -map \"[hi]\" -frames:v 1 -pix_fmt rgba -c:v png -compression_level 1 -threads 1 " +
+              escapeShellArg(targetPng) +
               " -map \"[lo]\" -frames:v 1 -f rawvideo -pix_fmt rgb24 - 2>/dev/null";
       }
 
@@ -937,10 +1029,15 @@ void FileManager::processGridThumbnailWorker() {
 
     {
       std::lock_guard<std::mutex> lock(gridThumbnailMutex);
-      if (gridThumbnailMap.size() >= 1000) {
-        gridThumbnailMap.clear();
+      // Bounded FIFO eviction instead of wiping the entire thumbnail map.
+      while (gridThumbnailMap.size() >= 1000 && !gridThumbnailLru.empty()) {
+        std::string oldest = gridThumbnailLru.front();
+        gridThumbnailLru.pop_front();
+        gridThumbnailMap.erase(oldest);
       }
       bool ready = (!b64.empty() || !lines.empty());
+      if (gridThumbnailMap.find(filePath) == gridThumbnailMap.end())
+        gridThumbnailLru.push_back(filePath);
       gridThumbnailMap[filePath] = {b64, lines, ready, !ready};
       gridThumbnailReady = true;
     }

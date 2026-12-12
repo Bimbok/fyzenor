@@ -109,7 +109,7 @@ void FrecencyStore::add(const fs::path& dir) {
   if (useZoxide_) {
     // Fire and forget: never block navigation on a subprocess.
     std::thread([path]() {
-      std::string cmd = "zoxide add -- " + escapeShellArg(path) + " >/dev/null 2>&1";
+      std::string cmd = "zoxide add -- " + escapeShellArg(path) + " >/dev/null 2>&1 < /dev/null";
       int res = std::system(cmd.c_str());
       (void)res;
     }).detach();

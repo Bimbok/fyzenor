@@ -4,6 +4,7 @@
 #include "undo_history.h"
 #include "frecency.h"
 #include "git_status.h"
+#include "archive_browser.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -831,6 +832,101 @@ static void testGitStatusParsing() {
   }
 }
 
+static void testArchiveParsingAndNavigation() {
+  const std::string listing =
+      "docs/\n"
+      "docs/readme.txt\n"
+      "docs/guides/\n"
+      "docs/guides/setup.md\n"
+      "src/main.cpp\n"
+      "README.md\n"
+      "empty/\n";
+  auto members = ArchiveBrowser::parseListing(listing);
+  TEST_CHECK(members.size() == 7);
+  TEST_CHECK(members[0].isDir);
+  TEST_CHECK(!members[1].isDir);
+
+  // Root children: synthesized directories plus top-level files.
+  auto root = ArchiveBrowser::childrenOf(members, "");
+  TEST_CHECK(root.size() == 4); // docs, src, README.md, empty
+  auto findChild = [](const std::vector<ArchiveMember>& v, const std::string& path) {
+    for (const auto& m : v) {
+      if (m.path == path)
+        return m;
+    }
+    return ArchiveMember{};
+  };
+  TEST_CHECK(findChild(root, "docs").isDir);
+  TEST_CHECK(findChild(root, "src").isDir);
+  TEST_CHECK(findChild(root, "empty").isDir);
+  TEST_CHECK(!findChild(root, "README.md").isDir);
+
+  // Second level and beyond.
+  auto docs = ArchiveBrowser::childrenOf(members, "docs");
+  TEST_CHECK(docs.size() == 2); // readme.txt, guides
+  TEST_CHECK(findChild(docs, "docs/guides").isDir);
+  TEST_CHECK(!findChild(docs, "docs/readme.txt").isDir);
+  auto guides = ArchiveBrowser::childrenOf(members, "docs/guides");
+  TEST_CHECK(guides.size() == 1 && guides[0].path == "docs/guides/setup.md");
+
+  TEST_CHECK(ArchiveBrowser::childrenOf(members, "missing").empty());
+
+  // Prefix navigation helpers.
+  TEST_CHECK(ArchiveBrowser::joinPrefix("", "a") == "a");
+  TEST_CHECK(ArchiveBrowser::joinPrefix("a", "b") == "a/b");
+  TEST_CHECK(ArchiveBrowser::parentPrefix("a/b/c") == "a/b");
+  TEST_CHECK(ArchiveBrowser::parentPrefix("a") == "");
+  TEST_CHECK(ArchiveBrowser::parentPrefix("") == "");
+
+  // 7z long listing rows carry sizes and directory flags.
+  const std::string sevenZ =
+      "2026-01-01 10:00:00 D....            0            0  docs\n"
+      "2026-01-01 10:00:01 ....A         1234          567  docs/a.txt\n";
+  auto z = ArchiveBrowser::parseListing(sevenZ);
+  TEST_CHECK(z.size() == 2);
+  TEST_CHECK(z[0].isDir && z[0].path == "docs");
+  TEST_CHECK(!z[1].isDir && z[1].path == "docs/a.txt" && z[1].size == 1234);
+}
+
+static void testArchivePathSafety() {
+  TEST_CHECK(ArchiveBrowser::isSafeMemberPath("docs/a.txt"));
+  TEST_CHECK(ArchiveBrowser::isSafeMemberPath("a/b/c.png"));
+  TEST_CHECK(ArchiveBrowser::isSafeMemberPath("dir/*"));
+  TEST_CHECK(!ArchiveBrowser::isSafeMemberPath("/etc/passwd"));
+  TEST_CHECK(!ArchiveBrowser::isSafeMemberPath("../escape.txt"));
+  TEST_CHECK(!ArchiveBrowser::isSafeMemberPath("a/../../escape.txt"));
+  TEST_CHECK(!ArchiveBrowser::isSafeMemberPath("..\\escape.txt")); // backslash traversal too
+  TEST_CHECK(!ArchiveBrowser::isSafeMemberPath("C:/windows/system32.dll"));
+  TEST_CHECK(!ArchiveBrowser::isSafeMemberPath(""));
+}
+
+static void testArchiveCommands() {
+  const fs::path archive = "/tmp/demo archive.zip";
+  const std::string quoted = "'/tmp/demo archive.zip'";
+
+  std::string list = ArchiveBrowser::listCommand(archive);
+  TEST_CHECK(!list.empty());
+  TEST_CHECK(list.find(quoted) != std::string::npos);
+
+  std::string preview = ArchiveBrowser::previewCommand(archive, "docs/a.txt");
+  TEST_CHECK(preview.find("'docs/a.txt'") != std::string::npos);
+
+  std::string extract = ArchiveBrowser::extractCommand(archive, "/tmp/out", {"docs/a.txt"});
+  TEST_CHECK(extract.find("'/tmp/out'") != std::string::npos);
+  TEST_CHECK(extract.find("'docs/a.txt'") != std::string::npos);
+
+  // Unsafe members are filtered out; if all are unsafe, nothing runs.
+  std::string mixed = ArchiveBrowser::extractCommand(archive, "/tmp/out", {"../evil", "ok.txt"});
+  TEST_CHECK(mixed.find("evil") == std::string::npos);
+  TEST_CHECK(mixed.find("ok.txt") != std::string::npos);
+  TEST_CHECK(ArchiveBrowser::extractCommand(archive, "/tmp/out", {"../evil"}).empty());
+
+  // Whole-archive extraction takes no member arguments.
+  std::string all = ArchiveBrowser::extractCommand(archive, "/tmp/out", {});
+  TEST_CHECK(all.find("ok.txt") == std::string::npos);
+  TEST_CHECK(all.find("'/tmp/out'") != std::string::npos);
+}
+
 int main() {
   testUtf8AndTruncation();
   testShellEscapeAndFuzzyAndUrl();
@@ -851,6 +947,9 @@ int main() {
   testFrecencyLocalStore();
   testFrecencyAging();
   testGitStatusParsing();
+  testArchiveParsingAndNavigation();
+  testArchivePathSafety();
+  testArchiveCommands();
   std::cout << "All fyzenor unit tests passed!" << std::endl;
   return 0;
 }

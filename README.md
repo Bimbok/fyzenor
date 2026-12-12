@@ -48,6 +48,7 @@ Exhaustive reference guides, TOML configuration schemas, Lua API specifications,
 - **Non-Blocking Operations & Task Controls**: Background copy, move, delete, zip, extract, and directory sizing with pause/resume controls (`w`), delta copy resumption, Freedesktop per-partition trash (`d` / `T` / `u`), visual `ncdu`-style disk usage (`U`), and dual-pane mode (`F2`).
 - **Frecency Directory Jump (`Z`)**: Zoxide-style ranked directory jumping (`frequency × recency`) with an interactive type-to-filter overlay. Shares your shell's **zoxide** database when `zoxide` is installed, and falls back to an identical built-in store (`~/.local/share/fyzenor/frecency`) when it is not.
 - **Undo / Redo (`u` / `R`)**: Reverse and replay renames, bulk renames, moves, and pastes. Copy undo trashes the duplicate instead of deleting it, and overwrite-pastes are never treated as undoable copies.
+- **Read-Only Archive Browsing**: Open `.zip`, `.tar`, `.tar.gz/.xz/.bz2/.zst`, `.7z`, `.rar`, and `.jar`/`.apk` archives like directories (`l` to enter, `h` to leave). Navigate nested folders, stream member previews (`unzip -p`/`bsdtar -xOf`), and extract the current member (`e`), the selection, or the whole archive (`E`) — with zip-slip/traversal protection on every extraction.
 - **Git Status Integration**: Per-file badges in the listing (`M` modified, `+` staged, `?` untracked, `!` conflict — directories aggregate changes beneath them) plus the current branch with ahead/behind counts in the status bar, computed asynchronously off the UI thread (`git_status` in `config.toml`).
 - **Modular C++17 Core**: Clean split architecture backed by `fyzenor_core`, POSIX process-group cancellation for `ripgrep` search, `inotify` live reload, and automated CTest unit coverage.
 
@@ -149,6 +150,8 @@ See the [Neovim Integration Guide](https://fyzenor.vercel.app/) for full `opts`,
 | `Space` / `v` | Select items for batch actions |
 | `y` / `x` / `p` | Copy / Cut / Paste |
 | `n` / `r` / `d` / `D` | Create / Rename / Move to Trash / Permanent Delete |
+| `l` on archive / `h` | Enter archive / leave (or go up inside it) |
+| `e` / `E` (archive view) | Extract member or selection / extract entire archive |
 | `u` / `R` | Undo / Redo file operations (rename, bulk rename, move, paste) |
 | `/` / `Ctrl+F` | Filter current directory / Content search (`ripgrep`) |
 | `Z` | Frecency jump to a frequently / recently used directory |

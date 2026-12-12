@@ -19,6 +19,7 @@ add_library(fyzenor_core STATIC
     src/undo_history.cpp
     src/frecency.cpp
     src/git_status.cpp
+    src/archive_browser.cpp
     src/file_manager.cpp
     src/fm_render.cpp
     src/fm_overlays.cpp

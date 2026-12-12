@@ -27,6 +27,21 @@ void FileManager::openFile() {
   if (currentFiles.empty())
     return;
 
+  // Archive members are virtual paths: handle them before any on-disk checks,
+  // because a member name may also happen to exist as a real file/directory.
+  if (isArchiveMode) {
+    if (selectedIndex < currentFiles.size()) {
+      const auto& file = currentFiles[selectedIndex];
+      if (file.is_directory) {
+        ArchiveMember member;
+        member.path = file.path.string();
+        member.isDir = true;
+        archiveEnterChild(member);
+      }
+    }
+    return;
+  }
+
   std::vector<fs::path> pathsToOpen;
   if (!multiSelection.empty()) {
     for (const auto& file : currentFiles) {
@@ -69,6 +84,15 @@ void FileManager::openFile() {
     isSearching = false;
     changeDirectory(pathsToOpen[0], true);
     return;
+  }
+
+  // Enter a supported archive as if it were a directory.
+  if (pathsToOpen.size() == 1 && !fs::is_directory(pathsToOpen[0])) {
+    const fs::path& candidate = pathsToOpen[0];
+    std::string ext = candidate.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+    if (isPreviewableArchive(ext, candidate.filename().string()) && enterArchive(candidate))
+      return;
   }
 
   std::vector<fs::path> mediaFiles;
@@ -353,6 +377,8 @@ void FileManager::run() {
 
       attron(A_DIM);
       std::string pathStr = isTrashMode ? "trash://" : currentPath.string();
+      if (isArchiveMode)
+        pathStr = archiveFile.filename().string() + "::/" + archivePrefix;
       int usedX = getcurx(stdscr);
       int maxPathW = std::max(6, width - usedX - 4);
       if ((int)utf8_length(pathStr) > maxPathW) {
@@ -1186,6 +1212,11 @@ void FileManager::run() {
           handleRestoreFromTrash();
         } else {
           handleRename();
+        }
+        break;
+      case 'E':
+        if (isArchiveMode) {
+          handleArchiveExtract(true);
         }
         break;
       case 'e':

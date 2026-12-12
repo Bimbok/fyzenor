@@ -599,6 +599,8 @@ fs::path FileManager::getNonConflictingPath(const fs::path& base) {
 }
 
 void FileManager::handlePaste() {
+  if (blockInArchive())
+    return;
   if (clipboard.paths.empty()) {
     setStatus("Clipboard empty");
     return;
@@ -662,6 +664,8 @@ void FileManager::handlePaste() {
 }
 
 void FileManager::handlePasteSymlink() {
+  if (blockInArchive())
+    return;
   if (clipboard.paths.empty()) {
     setStatus("Clipboard empty");
     return;
@@ -826,6 +830,8 @@ void FileManager::handleShellCommand() {
 }
 
 void FileManager::handleRename() {
+  if (blockInArchive())
+    return;
   if (currentFiles.empty())
     return;
 
@@ -1011,6 +1017,8 @@ void FileManager::handleRename() {
 }
 
 void FileManager::handleCreate() {
+  if (blockInArchive())
+    return;
   std::string input = promptInput("Create:", "", true);
   if (input.empty())
     return;
@@ -1099,6 +1107,8 @@ void FileManager::handleNewFolder() {
 }
 
 void FileManager::handleZip() {
+  if (blockInArchive())
+    return;
   if (!isCommandAvailable("zip")) {
     setStatus("Error: 'zip' utility is not installed/available");
     return;
@@ -1128,7 +1138,61 @@ void FileManager::handleZip() {
   multiSelection.clear();
 }
 
+void FileManager::handleArchiveExtract(bool wholeArchive) {
+  std::vector<std::string> members;
+
+  if (!wholeArchive) {
+    auto addMember = [&](const FileEntry& fe) {
+      std::string path = fe.path.string();
+      if (fe.is_directory) {
+        // Cover both the directory entry itself and everything beneath it.
+        members.push_back(path + "/");
+        members.push_back(path + "/*");
+      } else {
+        members.push_back(path);
+      }
+    };
+
+    if (!multiSelection.empty()) {
+      for (const auto& p : multiSelection) {
+        std::string key = p.string();
+        auto it = std::find_if(currentFiles.begin(), currentFiles.end(),
+                               [&](const FileEntry& fe) { return fe.path.string() == key; });
+        if (it != currentFiles.end())
+          addMember(*it);
+      }
+    } else if (!currentFiles.empty() && selectedIndex < currentFiles.size()) {
+      addMember(currentFiles[selectedIndex]);
+    }
+
+    if (members.empty()) {
+      wholeArchive = true;
+    }
+  }
+
+  std::string cmd = ArchiveBrowser::extractCommand(archiveFile, archiveRealDir, members);
+  if (cmd.empty()) {
+    setStatus("Nothing safe to extract from this archive");
+    return;
+  }
+
+  std::string confirm = promptInput(wholeArchive ? "Extract entire archive here? (y/n)"
+                                                 : "Extract selection here? (y/n)");
+  if (confirm != "y" && confirm != "Y")
+    return;
+
+  std::string description = wholeArchive ? "Extracting " + archiveFile.filename().string()
+                                         : "Extracting " + std::to_string(members.size()) + " member(s)";
+  startShellBackgroundTask("Extract", description, "extract", "Extraction started in background",
+                           archiveRealDir, archiveRealDir, cmd);
+  multiSelection.clear();
+}
+
 void FileManager::handleExtract() {
+  if (isArchiveMode) {
+    handleArchiveExtract(false);
+    return;
+  }
   if (currentFiles.empty() || selectedIndex >= currentFiles.size())
     return;
   const auto& file = currentFiles[selectedIndex];
@@ -1309,6 +1373,8 @@ void FileManager::handlePastedData(const std::string& data) {
 }
 
 void FileManager::handleDelete() {
+  if (blockInArchive())
+    return;
   std::vector<fs::path> targets = getTargetPaths();
   if (targets.empty())
     return;
@@ -1640,6 +1706,8 @@ void FileManager::handleUndoTrash() {
 }
 
 void FileManager::handleMoveToTrash() {
+  if (blockInArchive())
+    return;
   std::vector<fs::path> targets = getTargetPaths();
   if (targets.empty())
     return;

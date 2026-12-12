@@ -1751,6 +1751,69 @@ void FileManager::drawCurrent() {
            isSearching, isTrashMode, !focusPinned, isDiskUsageMode);
 }
 
+void FileManager::drawArchivePreview() {
+  if (viewMode == ViewMode::VIEW_GRID)
+    return;
+  if (!winPreview) {
+    if (lastWasDirectRender)
+      clearDirectRender();
+    return;
+  }
+  if (lastWasDirectRender)
+    clearDirectRender();
+
+  werase(winPreview);
+  wattron(winPreview, COLOR_PAIR(6));
+  drawRoundedBox(winPreview);
+  wattroff(winPreview, COLOR_PAIR(6));
+
+  wattron(winPreview, COLOR_PAIR(1) | A_BOLD);
+  mvwprintw(winPreview, 0, 2, " 󰮫 Archive Preview ");
+  wattroff(winPreview, COLOR_PAIR(1) | A_BOLD);
+
+  int maxW = getmaxx(winPreview);
+  int maxH = getmaxy(winPreview);
+
+  if (currentFiles.empty() || selectedIndex >= currentFiles.size()) {
+    mvwprintw(winPreview, 2, 2, "(empty)");
+    wnoutrefresh(winPreview);
+    return;
+  }
+
+  const auto& file = currentFiles[selectedIndex];
+  mvwprintw(winPreview, 2, 2, "%s", utf8_safe_truncate(file.name, std::max(1, maxW - 4)).c_str());
+  if (file.is_directory) {
+    wattron(winPreview, A_DIM);
+    mvwprintw(winPreview, 4, 2, "Directory inside archive");
+    mvwprintw(winPreview, 5, 2, "e: extract this folder");
+    wattroff(winPreview, A_DIM);
+    wnoutrefresh(winPreview);
+    return;
+  }
+
+  std::string key = archiveFile.string() + "::" + file.path.string();
+  bool havePreview = false;
+  {
+    std::lock_guard<std::mutex> lock(previewMutex);
+    havePreview = (cachedPath == key);
+  }
+  if (havePreview) {
+    drawCachedTextPreview();
+    wnoutrefresh(winPreview);
+    return;
+  }
+
+  wattron(winPreview, A_ITALIC | A_DIM);
+  mvwprintw(winPreview, 4, 2, "Generating preview...");
+  wattroff(winPreview, A_ITALIC | A_DIM);
+  wnoutrefresh(winPreview);
+
+  if (requestedPath != key) {
+    startAsyncPreview(key, PreviewType::TEXT, maxH - 4, maxW,
+                      ArchiveBrowser::previewCommand(archiveFile, file.path.string()));
+  }
+}
+
 void FileManager::drawPreview() {
   if (viewMode == ViewMode::VIEW_GRID) {
     return;
@@ -1776,6 +1839,11 @@ void FileManager::drawPreview() {
                tabs[rightIdx].multiSelection, tabs[rightIdx].isSearching,
                tabs[rightIdx].isTrashMode, false, tabs[rightIdx].isDiskUsageMode);
     }
+    return;
+  }
+
+  if (isArchiveMode) {
+    drawArchivePreview();
     return;
   }
 

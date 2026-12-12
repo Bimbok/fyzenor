@@ -1440,7 +1440,7 @@ void FileManager::drawHelpOverlay() {
 
   std::vector<HelpItem> leftItems = {{"j / k , ↓ / ↑", "Navigate files / items up & down"},
                                      {"PgUp / PgDn", "Page up / down file list"},
-                                     {"h / l , ← / →", "Parent dir / Open (also Bksp)"},
+                                     {"h / l , ← / →", "Parent dir / Open / Enter archive"},
                                      {"Enter", "Open file or enter / jump to pin"},
                                      {"g / G / Home/End", "Jump to top / bottom of list"},
                                      {"Ctrl+O / P", "Directory history back / forward"},
@@ -1460,7 +1460,7 @@ void FileManager::drawHelpOverlay() {
                                      {"u", "Undo rename / move / paste / trash"},
                                      {"R", "Redo last undone file operation"},
                                      {"r", "Rename item (or restore in trash)"},
-                                     {"e", "Extract archive / Empty trash"},
+                                     {"e / E", "Extract member / whole archive (or empty trash)"},
                                      {"n", "Create file (name) or dir (name/)"},
                                      {"z", "Compress to zip archive"},
                                      {"Z", "Frecency jump to directory (zoxide)"},

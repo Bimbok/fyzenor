@@ -166,6 +166,8 @@ uint64_t FileManager::getDirectorySize(const fs::path& dir) {
 
 void FileManager::changeDirectory(const fs::path& target, bool recordHistory,
                      const fs::path& preferredSelect) {
+  if (isArchiveMode)
+    exitArchive();
   std::error_code dirEc;
   if (!fs::is_directory(target, dirEc)) {
     setStatus("Not a directory: " + target.string());
@@ -267,6 +269,115 @@ void FileManager::handleGoForward() {
   reloadAll();
   restoreDirCursor();
   setStatus("Navigated forward");
+}
+
+bool FileManager::enterArchive(const fs::path& archive) {
+  std::string cmd = ArchiveBrowser::listCommand(archive);
+  if (cmd.empty()) {
+    setStatus("No archive tool found (need bsdtar, unzip, 7z or tar)");
+    return false;
+  }
+
+  std::string output;
+  FILE* pipe = popen(("( " + cmd + " ) < /dev/null").c_str(), "r");
+  if (pipe) {
+    char buf[4096];
+    const size_t MAX_LISTING_BYTES = 8 * 1024 * 1024;
+    while (fgets(buf, sizeof(buf), pipe)) {
+      output += buf;
+      if (output.size() > MAX_LISTING_BYTES)
+        break;
+    }
+    pclose(pipe);
+  }
+
+  auto members = ArchiveBrowser::parseListing(output);
+  if (members.empty()) {
+    setStatus("Archive is empty or could not be read");
+    return false;
+  }
+
+  clearDirectRender();
+  saveCurrentDirCursor();
+  archiveRealDir = currentPath;
+  archiveFile = archive;
+  archiveAllMembers = std::move(members);
+  archivePrefix = "";
+  isArchiveMode = true;
+  multiSelection.clear();
+  selectedIndex = 0;
+  scrollOffset = 0;
+  reloadArchiveListing();
+  setStatus("Archive: " + archive.filename().string() + " (" +
+            std::to_string(archiveAllMembers.size()) + " entries, read-only)");
+  return true;
+}
+
+void FileManager::exitArchive() {
+  if (!isArchiveMode)
+    return;
+  isArchiveMode = false;
+  archiveAllMembers.clear();
+  archivePrefix = "";
+  archiveFile.clear();
+  multiSelection.clear();
+  clearDirectRender();
+  loadDirectory(currentPath, currentFiles);
+  loadParent();
+  if (activeTabIndex < tabs.size())
+    tabs[activeTabIndex].currentFiles = currentFiles;
+  restoreDirCursor();
+}
+
+void FileManager::reloadArchiveListing() {
+  if (!isArchiveMode)
+    return;
+
+  auto children = ArchiveBrowser::childrenOf(archiveAllMembers, archivePrefix);
+  currentFiles.clear();
+  currentFiles.reserve(children.size());
+  for (const auto& member : children) {
+    FileEntry fe(fs::path(member.path));
+    fe.is_directory = member.isDir;
+    fe.size = member.size;
+    fe.is_empty_directory = false;
+    fe.modified_time_str = "-";
+    currentFiles.push_back(std::move(fe));
+  }
+  sortList(currentFiles);
+  if (selectedIndex >= currentFiles.size())
+    selectedIndex = currentFiles.empty() ? 0 : currentFiles.size() - 1;
+  if (activeTabIndex < tabs.size())
+    tabs[activeTabIndex].currentFiles = currentFiles;
+}
+
+void FileManager::archiveEnterChild(const ArchiveMember& member) {
+  if (!member.isDir)
+    return;
+  archivePrefix = member.path;
+  multiSelection.clear();
+  selectedIndex = 0;
+  scrollOffset = 0;
+  reloadArchiveListing();
+}
+
+void FileManager::archiveGoUp() {
+  if (archivePrefix.empty()) {
+    exitArchive();
+    return;
+  }
+  archivePrefix = ArchiveBrowser::parentPrefix(archivePrefix);
+  multiSelection.clear();
+  selectedIndex = 0;
+  scrollOffset = 0;
+  reloadArchiveListing();
+}
+
+bool FileManager::blockInArchive() {
+  if (!isArchiveMode)
+    return false;
+  setStatus("Archive view is read-only (e: extract, E: extract all)");
+  return true;
 }
 
 bool FileManager::isMainThread() const {
@@ -1341,6 +1452,8 @@ void FileManager::syncProcessWorkingDir(const fs::path& p) {
 }
 
 bool FileManager::ensureValidCurrentPath() {
+  if (isArchiveMode)
+    return false; // virtual archive paths are not real directories
   std::error_code ec;
   bool pathChanged = false;
 
@@ -1446,6 +1559,10 @@ bool FileManager::ensureValidCurrentPath() {
 }
 
 void FileManager::reloadAll() {
+  if (isArchiveMode) {
+    reloadArchiveListing();
+    return;
+  }
   if (ensureValidCurrentPath())
     return;
   {
@@ -1592,6 +1709,8 @@ void FileManager::closeTab() {
 void FileManager::switchTab(size_t index) {
   if (index >= tabs.size() || index == activeTabIndex)
     return;
+  if (isArchiveMode)
+    exitArchive();
   clearDirectRender();
 
   tabs[activeTabIndex].currentPath = currentPath;
@@ -1662,6 +1781,10 @@ void FileManager::loadInactiveTabDirectoryIfNeeded(size_t inactiveIdx) {
 }
 
 void FileManager::goUp() {
+  if (isArchiveMode) {
+    archiveGoUp();
+    return;
+  }
   if (isSearching) {
     clearDirectRender();
     cancelSearch();

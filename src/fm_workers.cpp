@@ -376,7 +376,7 @@ bool FileManager::readPreviewCommandOutput(const std::string& cmd, long long req
 }
 
 void FileManager::startAsyncPreview(const std::string& path, PreviewType type, int previewHeight,
-                       int previewWidth) {
+                       int previewWidth, const std::string& overrideCmd) {
   long long reqId = ++requestID;
   imageReady = false;
 
@@ -400,7 +400,7 @@ void FileManager::startAsyncPreview(const std::string& path, PreviewType type, i
   }
 
   nextPreviewJob = std::make_unique<PreviewJob>(
-      PreviewJob{path, type, previewHeight, previewWidth, reqId});
+      PreviewJob{path, type, previewHeight, previewWidth, reqId, overrideCmd});
   previewCv.notify_one();
 }
 
@@ -432,7 +432,7 @@ void FileManager::queueImageLookAhead(int previewHeight, int previewWidth) {
     if (sessionImageCache.find(fe.path.string()) != sessionImageCache.end())
       return;
     prefetchQueue.push_back(PreviewJob{fe.path.string(), PreviewType::IMAGE, previewHeight,
-                                       previewWidth, requestID.load()});
+                                       previewWidth, requestID.load(), ""});
   };
 
   const size_t LOOKAHEAD = 3;
@@ -568,7 +568,9 @@ void FileManager::processPreviewWorker() {
     }
 
     std::error_code jobEc;
-    if (!fs::exists(job->path, jobEc))
+    // Virtual paths (e.g. "archive.zip::member") have no on-disk existence; only
+    // real files need this check.
+    if (job->overrideCmd.empty() && !fs::exists(job->path, jobEc))
       continue;
 
     char testCwdBuf[512];
@@ -621,6 +623,20 @@ void FileManager::processPreviewWorker() {
     } else if (job->type == PreviewType::TEXT) {
       if (isPrefetch)
         continue;
+
+      if (!job->overrideCmd.empty()) {
+        // Archive members are streamed by an explicit command rather than read
+        // from a real file on disk.
+        std::vector<std::string> out;
+        readPreviewCommandOutput(job->overrideCmd, job->reqId, out, 300);
+        std::lock_guard<std::mutex> lock(previewMutex);
+        if (job->reqId == requestID.load()) {
+          cachedTextLines = out;
+          cachedPath = job->path;
+          imageReady = true;
+        }
+        continue;
+      }
       std::string ext = fs::path(job->path).extension().string();
       for (auto& c : ext)
         c = tolower(c);
@@ -831,7 +847,7 @@ void FileManager::processPreviewWorker() {
 }
 
 void FileManager::requestGitStatus() {
-  if (!configGitStatus || isTrashMode)
+  if (!configGitStatus || isTrashMode || isArchiveMode)
     return;
   {
     std::lock_guard<std::mutex> lock(gitJobMutex);

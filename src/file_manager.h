@@ -8,6 +8,7 @@
 #include "undo_history.h"
 #include "frecency.h"
 #include "git_status.h"
+#include "archive_browser.h"
 
 #include <atomic>
 #include <chrono>
@@ -207,6 +208,9 @@ private:
     int previewHeight;
     int previewWidth;
     long long reqId;
+    // Optional command used instead of the normal file-based text preview
+    // (e.g. streaming a member out of an archive).
+    std::string overrideCmd;
   };
   std::unique_ptr<PreviewJob> nextPreviewJob;
   // Low-priority look-ahead jobs for images around the cursor, so the next
@@ -285,6 +289,22 @@ private:
   std::atomic<bool> stopInotify{false};
   std::atomic<bool> inotifyTriggered{false};
   std::atomic<bool> devicesTriggered{false};
+
+  // Read-only archive browsing state (virtual directory inside an archive)
+  bool isArchiveMode = false;
+  fs::path archiveFile;
+  fs::path archiveRealDir;
+  std::string archivePrefix;
+  std::vector<ArchiveMember> archiveAllMembers;
+
+  bool enterArchive(const fs::path& archive);
+  void exitArchive();
+  void archiveEnterChild(const ArchiveMember& member);
+  void archiveGoUp();
+  void reloadArchiveListing();
+  void handleArchiveExtract(bool wholeArchive = false);
+  void drawArchivePreview();
+  bool blockInArchive();
 
   // Async Git Status State (worker produces snapshots, UI only reads them)
   std::thread gitWorker;
@@ -436,7 +456,7 @@ public:
 
   // --- Async Preview Logic (Image & Bat Text) ---
   void startAsyncPreview(const std::string& path, PreviewType type, int previewHeight,
-                         int previewWidth);
+                         int previewWidth, const std::string& overrideCmd = "");
 
   void processPreviewWorker();
 

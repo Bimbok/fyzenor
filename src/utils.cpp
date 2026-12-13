@@ -83,7 +83,7 @@ bool configHidePreview = false;
 bool configHideParent = false;
 bool configHidePinned = false;
 std::chrono::steady_clock::time_point globalStartTime;
-extern const std::string FYZENOR_VERSION = "4.5.0";
+extern const std::string FYZENOR_VERSION = "4.6.0";
 
 std::string g_icon_dir = " ";
 std::string g_icon_video = " ";

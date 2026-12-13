@@ -102,6 +102,9 @@ jobs:
           make -j$(nproc)
           cp fyzenor ../
 
+      - name: Run unit tests
+        run: ctest --test-dir build --output-on-failure
+
       - name: Smoke test version output
         run: ./fyzenor --version
 
@@ -117,3 +120,24 @@ jobs:
           name: ${{ matrix.artifact_name }}
           path: ${{ matrix.asset_name }}
           if-no-files-found: error
+
+  sanitizers:
+    name: ASan and UBSan unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y g++ cmake libncursesw5-dev liblua5.4-dev
+
+      - name: Configure with sanitizers
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+
+      - name: Build
+        run: cmake --build build -j$(nproc)
+
+      - name: Run unit tests under ASan and UBSan
+        run: ASAN_OPTIONS=detect_leaks=0 ctest --test-dir build --output-on-failure

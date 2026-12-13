@@ -927,6 +927,34 @@ static void testArchiveCommands() {
   TEST_CHECK(all.find("'/tmp/out'") != std::string::npos);
 }
 
+static void testMacroExpansionSafety() {
+  // Simple substitution stays quoted.
+  TEST_CHECK(expandMacroCommand("nvim $f", "/tmp/a.txt", {}) == "nvim '/tmp/a.txt'");
+
+  // Filenames must not be able to break out of the command.
+  std::string hostile = "/tmp/$(touch pwned) `id` \"quoted\" it's.txt";
+  std::string expanded = expandMacroCommand("run $f", hostile, {});
+  TEST_CHECK(expanded.find("$(touch pwned)") != std::string::npos); // inert, single-quoted
+  TEST_CHECK(expanded == "run '/tmp/$(touch pwned) `id` \"quoted\" it'\\''s.txt'");
+
+  // Selection expansion uses the same quoting and falls back to the current file.
+  std::vector<fs::path> sel = {"/tmp/one two.txt", "/tmp/three.txt"};
+  std::string multi = expandMacroCommand("cp $s /dest", "/tmp/a.txt", sel);
+  TEST_CHECK(multi == "cp '/tmp/one two.txt' '/tmp/three.txt' /dest");
+  TEST_CHECK(expandMacroCommand("cp $s /dest", "/tmp/a.txt", {}) == "cp '/tmp/a.txt' /dest");
+
+  // Both placeholders can appear in one command.
+  TEST_CHECK(expandMacroCommand("diff $f $f", "/x", {}) == "diff '/x' '/x'");
+}
+
+static void testExitStatusDecoding() {
+  TEST_CHECK(decodeSystemExitStatus(0) == 0);
+  TEST_CHECK(decodeSystemExitStatus(256) == 1);   // exit(1) as returned by system()
+  TEST_CHECK(decodeSystemExitStatus(512) == 2);
+  TEST_CHECK(decodeSystemExitStatus(9) == 137);   // killed by SIGKILL -> 128 + 9
+  TEST_CHECK(decodeSystemExitStatus(-1) == -1);
+}
+
 int main() {
   testUtf8AndTruncation();
   testShellEscapeAndFuzzyAndUrl();
@@ -950,6 +978,8 @@ int main() {
   testArchiveParsingAndNavigation();
   testArchivePathSafety();
   testArchiveCommands();
+  testMacroExpansionSafety();
+  testExitStatusDecoding();
   std::cout << "All fyzenor unit tests passed!" << std::endl;
   return 0;
 }

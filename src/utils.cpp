@@ -14,6 +14,7 @@
 #include <ncurses.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 
 // Definition of configuration constants
 std::set<std::string> VIDEO_EXTS = {
@@ -850,6 +851,44 @@ std::string escapeShellArg(const std::string& str) {
   }
   result += "'";
   return result;
+}
+
+std::string expandMacroCommand(const std::string& rawCmd, const std::string& currentFile,
+                               const std::vector<fs::path>& selection) {
+  std::string cmd = rawCmd;
+  size_t pos;
+  while ((pos = cmd.find("$f")) != std::string::npos) {
+    cmd.replace(pos, 2, escapeShellArg(currentFile));
+  }
+
+  if (cmd.find("$s") != std::string::npos) {
+    std::string selList;
+    if (!selection.empty()) {
+      for (const auto& p : selection) {
+        selList += escapeShellArg(p.string()) + " ";
+      }
+      if (!selList.empty())
+        selList.pop_back();
+    } else {
+      selList = escapeShellArg(currentFile);
+    }
+    while ((pos = cmd.find("$s")) != std::string::npos) {
+      cmd.replace(pos, 2, selList);
+    }
+  }
+  return cmd;
+}
+
+int decodeSystemExitStatus(int status) {
+  if (status == -1)
+    return -1;
+  if (WIFEXITED(status))
+    return WEXITSTATUS(status);
+  if (WIFSIGNALED(status))
+    return 128 + WTERMSIG(status);
+  if (WIFSTOPPED(status))
+    return 128 + WSTOPSIG(status);
+  return status;
 }
 
 bool fuzzyMatch(const std::string& str, const std::string& query) {

@@ -95,6 +95,13 @@ std::string formatSize(uintmax_t size);
 std::string getFileModifiedTime(const fs::path& path);
 bool is_binary_file(const std::string& path);
 std::string escapeShellArg(const std::string& str);
+// Expands $f (current file) and $s (selection) in a user macro, shell-quoting
+// every substituted path so filenames cannot inject commands.
+std::string expandMacroCommand(const std::string& rawCmd, const std::string& currentFile,
+                               const std::vector<fs::path>& selection);
+// Converts a system() wait status into a human-readable exit code
+// (WEXITSTATUS, or 128+signal), instead of the raw encoded value.
+int decodeSystemExitStatus(int status);
 bool fuzzyMatch(const std::string& str, const std::string& query);
 void initColors();
 bool isCommandAvailable(const std::string& cmd);

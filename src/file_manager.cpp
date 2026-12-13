@@ -745,32 +745,12 @@ void FileManager::executeMacro(const std::string& rawCmd) {
   if (rawCmd.empty())
     return;
 
-  std::string cmd = rawCmd;
   std::string currentFile = "";
   if (!currentFiles.empty() && selectedIndex < currentFiles.size()) {
     currentFile = currentFiles[selectedIndex].path.string();
   }
-
-  size_t pos;
-  while ((pos = cmd.find("$f")) != std::string::npos) {
-    cmd.replace(pos, 2, "\"" + currentFile + "\"");
-  }
-
-  if (cmd.find("$s") != std::string::npos) {
-    std::string selList = "";
-    if (!multiSelection.empty()) {
-      for (const auto& p : multiSelection) {
-        selList += "\"" + p.string() + "\" ";
-      }
-      if (!selList.empty())
-        selList.pop_back();
-    } else {
-      selList = "\"" + currentFile + "\"";
-    }
-    while ((pos = cmd.find("$s")) != std::string::npos) {
-      cmd.replace(pos, 2, selList);
-    }
-  }
+  std::vector<fs::path> selection(multiSelection.begin(), multiSelection.end());
+  std::string cmd = expandMacroCommand(rawCmd, currentFile, selection);
 
   suspendTerminal();
 
@@ -778,7 +758,7 @@ void FileManager::executeMacro(const std::string& rawCmd) {
   std::cout << "\033[1;36m[Fyzenor Macro] Running: " << cmd << "\033[0m\n\n";
 
   std::string runCmd = "cd " + escapeShellArg(currentPath.string()) + " && " + cmd;
-  int code = std::system(runCmd.c_str());
+  int code = decodeSystemExitStatus(std::system(runCmd.c_str()));
   (void)code;
 
   std::cout << "\n\033[1;30mPress Enter to return to Fyzenor...\033[0m";

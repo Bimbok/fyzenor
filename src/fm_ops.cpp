@@ -443,7 +443,7 @@ void FileManager::startShellBackgroundTask(const std::string& type, const std::s
     if (!task)
       return;
 
-    int res = system(wrappedCmd.c_str());
+    int res = decodeSystemExitStatus(system(wrappedCmd.c_str()));
 
     try {
       fs::remove(pidFile);
@@ -804,7 +804,7 @@ void FileManager::handleShellCommand() {
 
       std::string runCmd =
           "cd " + escapeShellArg(commandDir.string()) + " && (" + finalCmd + ") > /dev/null 2>&1";
-      int res = system(runCmd.c_str());
+      int res = decodeSystemExitStatus(system(runCmd.c_str()));
 
       std::string statusMsg =
           (res == 0) ? "Success" : ("Failed (exit code " + std::to_string(res) + ")");
@@ -817,7 +817,7 @@ void FileManager::handleShellCommand() {
     std::cout << "Executing: " << finalCmd << "\n\n";
 
     std::string runCmd = "cd " + escapeShellArg(currentPath.string()) + " && " + finalCmd;
-    int res = system(runCmd.c_str());
+    int res = decodeSystemExitStatus(system(runCmd.c_str()));
 
     std::cout << "\nCommand exited with code: " << res << "\n";
     std::cout << "Press Enter to return to Fyzenor...";

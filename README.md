@@ -49,6 +49,7 @@ Exhaustive reference guides, TOML configuration schemas, Lua API specifications,
 - **Frecency Directory Jump (`Z`)**: Zoxide-style ranked directory jumping (`frequency × recency`) with an interactive type-to-filter overlay. Shares your shell's **zoxide** database when `zoxide` is installed, and falls back to an identical built-in store (`~/.local/share/fyzenor/frecency`) when it is not.
 - **Undo / Redo (`u` / `R`)**: Reverse and replay renames, bulk renames, moves, and pastes. Copy undo trashes the duplicate instead of deleting it, and overwrite-pastes are never treated as undoable copies.
 - **Read-Only Archive Browsing**: Open `.zip`, `.tar`, `.tar.gz/.xz/.bz2/.zst`, `.7z`, `.rar`, and `.jar`/`.apk` archives like directories (`l` to enter, `h` to leave). Navigate nested folders, stream member previews (`unzip -p`/`bsdtar -xOf`), and extract the current member (`e`), the selection, or the whole archive (`E`) — with zip-slip/traversal protection on every extraction.
+- **XDG Open With (`O`)**: Choose any compatible desktop application for the focused file or a same-type multi-selection. Reads standard desktop entries and MIME associations, marks the current default, opens once with `Enter`, or saves a new default with `d`. Supports `%f`/`%F` paths, `%u`/`%U` URIs, terminal applications, safe argument quoting, and a system-opener fallback.
 - **Git Status Integration**: Per-file badges in the listing (`M` modified, `+` staged, `?` untracked, `!` conflict — directories aggregate changes beneath them) plus the current branch with ahead/behind counts in the status bar, computed asynchronously off the UI thread (`git_status` in `config.toml`).
 - **Modular C++17 Core**: Clean split architecture backed by `fyzenor_core`, POSIX process-group cancellation for `ripgrep` search, `inotify` live reload, and automated CTest unit coverage.
 
@@ -68,7 +69,7 @@ The installer checks system dependencies, compiles with CMake (`fyzenor_core` + 
 
 ### Manual Build from Source
 
-Prerequisites: a C++17 compiler (`g++`/`clang++`), `cmake`, `libncursesw5-dev` (or `ncurses`), and `lua` (`5.4` or `5.5` development headers). Optional runtime tools: `ffmpeg`, `bat`, `ripgrep`, `zip`, `lazygit`, `zoxide`, and `xclip`/`wl-copy`.
+Prerequisites: a C++17 compiler (`g++`/`clang++`), `cmake`, `libncursesw5-dev` (or `ncurses`), and `lua` (`5.4` or `5.5` development headers). Optional runtime tools: `ffmpeg`, `bat`, `ripgrep`, `zip`, `lazygit`, `zoxide`, `xdg-utils` + `file` (Open With), and `xclip`/`wl-copy`.
 
 ```bash
 git clone https://github.com/Bimbok/fyzenor.git
@@ -145,6 +146,7 @@ See the [Neovim Integration Guide](https://fyzenor.vercel.app/) for full `opts`,
 | :--- | :--- |
 | `j` / `k` or `Down` / `Up` | Move cursor |
 | `h` / `l` or `Enter` | Parent directory / Open file or folder |
+| `O` | Open With compatible application (`Enter`: once, `d`: save default + open) |
 | `V` | Toggle 2D Grid & Media Inspector view |
 | `F2` / `Tab` | Toggle Dual-Pane mode / Switch active pane |
 | `Space` / `v` | Select items for batch actions |

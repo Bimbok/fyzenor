@@ -5,6 +5,7 @@
 #include "frecency.h"
 #include "git_status.h"
 #include "archive_browser.h"
+#include "open_with.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -955,6 +956,154 @@ static void testExitStatusDecoding() {
   TEST_CHECK(decodeSystemExitStatus(-1) == -1);
 }
 
+static void testOpenWithDesktopParsing() {
+  const std::string desktop =
+      "# comment\n"
+      "[Desktop Entry]\n"
+      "Type=Application\n"
+      "Name=Plain Editor\n"
+      "Name[en_GB]=British Editor\n"
+      "GenericName=Text Editor\n"
+      "Exec=editor --new-window \"%F\"\n"
+      "Icon=editor-icon\n"
+      "Path=/tmp\n"
+      "Terminal=true\n"
+      "NoDisplay=true\n"
+      "MimeType=text/plain;text/x-c++src;\n"
+      "[Desktop Action Other]\n"
+      "Exec=must-not-override\n";
+  auto app = parseDesktopApplication(desktop, "editor.desktop", "en_GB.UTF-8", "/tmp/editor.desktop");
+  TEST_CHECK(app.has_value());
+  TEST_CHECK(app->name == "British Editor");
+  TEST_CHECK(app->genericName == "Text Editor");
+  TEST_CHECK(app->exec == "editor --new-window \"%F\"");
+  TEST_CHECK(app->icon == "editor-icon");
+  TEST_CHECK(app->workingDirectory == "/tmp");
+  TEST_CHECK(app->terminal && app->noDisplay);
+  TEST_CHECK(app->desktopFile == "/tmp/editor.desktop");
+
+  auto fallback = parseDesktopApplication(desktop, "editor.desktop", "en_US.UTF-8");
+  TEST_CHECK(fallback && fallback->name == "Plain Editor");
+  TEST_CHECK(!parseDesktopApplication("[Desktop Entry]\nType=Link\nExec=x\n", "link.desktop"));
+  TEST_CHECK(!parseDesktopApplication("[Desktop Entry]\nType=Application\nHidden=true\nExec=x\n",
+                                      "hidden.desktop"));
+  TEST_CHECK(!parseDesktopApplication("[Desktop Entry]\nType=Application\nName=No Exec\n",
+                                      "invalid.desktop"));
+}
+
+static void testOpenWithAssociations() {
+  const fs::path root = fs::temp_directory_path() / "fyzenor_open_with_tests";
+  fs::remove_all(root);
+  const fs::path user = root / "user";
+  const fs::path system = root / "system";
+  fs::create_directories(user);
+  fs::create_directories(system);
+
+  auto writeDesktop = [](const fs::path& dir, const std::string& id, const std::string& name,
+                         const std::string& extra = "") {
+    std::ofstream out(dir / id);
+    out << "[Desktop Entry]\nType=Application\nName=" << name << "\nExec=viewer %F\n" << extra;
+  };
+  writeDesktop(user, "default.desktop", "Default Editor", "NoDisplay=true\nMimeType=text/plain;\n");
+  writeDesktop(user, "added.desktop", "Added Editor", "NoDisplay=true\n");
+  writeDesktop(user, "alpha.desktop", "Alpha Viewer", "MimeType=text/*;\n");
+  writeDesktop(user, "removed.desktop", "Removed Viewer", "MimeType=text/plain;\n");
+  writeDesktop(user, "nodisplay.desktop", "Invisible Viewer", "NoDisplay=true\nMimeType=text/plain;\n");
+  writeDesktop(user, "missing.desktop", "Missing Viewer",
+               "TryExec=/definitely/missing/fyzenor-open-with\nMimeType=text/plain;\n");
+  writeDesktop(user, "duplicate.desktop", "User Copy", "MimeType=text/plain;\n");
+  writeDesktop(system, "duplicate.desktop", "System Copy", "MimeType=text/plain;\n");
+  writeDesktop(system, "low-default.desktop", "Low Default", "MimeType=text/plain;\n");
+  writeDesktop(system, "hidden.desktop", "Hidden Viewer", "Hidden=true\nMimeType=text/plain;\n");
+
+  const fs::path high = root / "high-mimeapps.list";
+  const fs::path low = root / "low-mimeapps.list";
+  std::ofstream(high) << "[Default Applications]\n"
+                      << "text/plain=absent.desktop;default.desktop;low-default.desktop\n"
+                      << "[Added Associations]\n"
+                      << "text/plain=added.desktop;default.desktop;\n"
+                      << "[Removed Associations]\n"
+                      << "text/plain=removed.desktop;\n";
+  std::ofstream(low) << "[Default Applications]\ntext/plain=low-default.desktop\n";
+
+  OpenWithEnvironment environment;
+  environment.applicationDirs = {user, system};
+  environment.mimeAppsFiles = {high, low};
+  environment.locale = "en_US.UTF-8";
+  auto apps = discoverOpenWithApplications("text/plain", environment);
+
+  TEST_CHECK(apps.size() == 5);
+  TEST_CHECK(apps[0].id == "default.desktop" && apps[0].isDefault);
+  TEST_CHECK(apps[1].id == "added.desktop" && !apps[1].isDefault);
+  TEST_CHECK(apps[2].id == "alpha.desktop");
+  TEST_CHECK(apps[3].id == "low-default.desktop" && !apps[3].isDefault);
+  TEST_CHECK(apps[4].id == "duplicate.desktop" && apps[4].name == "User Copy");
+  for (const auto& app : apps) {
+    TEST_CHECK(app.id != "removed.desktop");
+    TEST_CHECK(app.id != "nodisplay.desktop");
+    TEST_CHECK(app.id != "missing.desktop");
+    TEST_CHECK(app.id != "hidden.desktop");
+  }
+  TEST_CHECK(discoverOpenWithApplications("not-a-mime", environment).empty());
+  fs::remove_all(root);
+}
+
+static void testOpenWithCommandExpansion() {
+  OpenWithApplication app;
+  app.id = "viewer.desktop";
+  app.name = "Viewer";
+  app.icon = "viewer icon";
+  app.desktopFile = "/tmp/viewer.desktop";
+  app.exec = "viewer --title \"Hello World\" %F";
+  const std::vector<fs::path> paths = {"/tmp/a b.txt", "/tmp/$(touch PWNED) `id`.txt"};
+  auto commands = buildOpenWithCommands(app, paths);
+  TEST_CHECK(commands.size() == 1);
+  TEST_CHECK(commands[0].find("'Hello World'") != std::string::npos);
+  TEST_CHECK(commands[0].find("'/tmp/a b.txt'") != std::string::npos);
+  TEST_CHECK(commands[0].find("'/tmp/$(touch PWNED) `id`.txt'") != std::string::npos);
+  TEST_CHECK(commands[0].find("viewer --title") == std::string::npos); // every token is quoted
+
+  app.exec = "viewer %f";
+  commands = buildOpenWithCommands(app, paths);
+  TEST_CHECK(commands.size() == 2);
+  TEST_CHECK(commands[0].find("'/tmp/a b.txt'") != std::string::npos);
+  TEST_CHECK(commands[1].find("'/tmp/$(touch PWNED) `id`.txt'") != std::string::npos);
+
+  app.exec = "browser %u";
+  commands = buildOpenWithCommands(app, {"/tmp/a b#100%.txt"});
+  TEST_CHECK(commands.size() == 1);
+  TEST_CHECK(commands[0].find("'file:///tmp/a%20b%23100%25.txt'") != std::string::npos);
+
+  app.exec = "viewer --all";
+  commands = buildOpenWithCommands(app, paths);
+  TEST_CHECK(commands.size() == 1);
+  TEST_CHECK(commands[0].find("'/tmp/a b.txt'") != std::string::npos);
+
+  app.exec = "viewer %i %c %k %d %% %F";
+  commands = buildOpenWithCommands(app, {"/tmp/a.txt"});
+  TEST_CHECK(commands.size() == 1);
+  TEST_CHECK(commands[0].find("'--icon' 'viewer icon'") != std::string::npos);
+  TEST_CHECK(commands[0].find("'Viewer' '/tmp/viewer.desktop' '%' '/tmp/a.txt'") !=
+             std::string::npos);
+
+  app.exec = "viewer \"unterminated %f";
+  TEST_CHECK(buildOpenWithCommands(app, paths).empty());
+  app.exec = "viewer %f";
+  app.workingDirectory = "/tmp/work dir";
+  commands = buildOpenWithCommands(app, {"/tmp/a.txt"});
+  TEST_CHECK(commands.size() == 1);
+  TEST_CHECK(commands[0].rfind("( cd '/tmp/work dir' && ", 0) == 0);
+  commands = buildOpenWithCommands(app, {"relative file.txt"});
+  TEST_CHECK(commands.size() == 1);
+  TEST_CHECK(commands[0].find(escapeShellArg(fs::absolute("relative file.txt").string())) !=
+             std::string::npos);
+  TEST_CHECK(buildOpenWithCommands(app, {}).empty());
+
+  std::string error;
+  TEST_CHECK(!setOpenWithDefault("invalid", "viewer.desktop", &error) && !error.empty());
+  TEST_CHECK(!setOpenWithDefault("text/plain", "../viewer.desktop", &error));
+}
+
 int main() {
   testUtf8AndTruncation();
   testShellEscapeAndFuzzyAndUrl();
@@ -980,6 +1129,9 @@ int main() {
   testArchiveCommands();
   testMacroExpansionSafety();
   testExitStatusDecoding();
+  testOpenWithDesktopParsing();
+  testOpenWithAssociations();
+  testOpenWithCommandExpansion();
   std::cout << "All fyzenor unit tests passed!" << std::endl;
   return 0;
 }

@@ -309,6 +309,237 @@ void FileManager::drawFrecencyOverlay() {
   updateLayout();
 }
 
+void FileManager::drawOpenWithOverlay() {
+  clearDirectRender();
+  if (isArchiveMode) {
+    setStatus("Open With is unavailable for virtual archive members; extract them first");
+    return;
+  }
+
+  std::vector<fs::path> paths;
+  for (const auto& path : getTargetPaths()) {
+    std::error_code ec;
+    if (!fs::is_directory(path, ec))
+      paths.push_back(path);
+  }
+  if (paths.empty()) {
+    setStatus("Open With: select a file (directories are opened normally)");
+    return;
+  }
+
+  const std::string mimeType = detectOpenWithMimeType(paths.front());
+  if (mimeType.empty()) {
+    setStatus("Open With: could not detect file type (install xdg-utils or file)");
+    return;
+  }
+  for (size_t i = 1; i < paths.size(); ++i) {
+    if (detectOpenWithMimeType(paths[i]) != mimeType) {
+      setStatus("Open With: multi-selection must contain one file type");
+      return;
+    }
+  }
+
+  auto applications = discoverOpenWithApplications(mimeType, openWithEnvironmentFromProcess());
+  const std::string targetName = paths.front().filename().string();
+
+  int h = std::min(19, std::max(9, height - 4));
+  int w = std::min(78, std::max(32, width - 4));
+  const int startY = std::max(0, (height - h) / 2);
+  const int startX = std::max(0, (width - w) / 2);
+  WINDOW* openWin = newwin(h, w, startY, startX);
+  if (!openWin)
+    return;
+  keypad(openWin, TRUE);
+  wtimeout(openWin, -1);
+
+  size_t selected = 0;
+  size_t scroll = 0;
+  bool accepted = false;
+  bool makeDefault = false;
+  bool useSystemDefault = false;
+
+  while (true) {
+    const int listRows = std::max(1, h - 7);
+    if (!applications.empty()) {
+      selected = std::min(selected, applications.size() - 1);
+      if (selected < scroll)
+        scroll = selected;
+      if (selected >= scroll + static_cast<size_t>(listRows))
+        scroll = selected - listRows + 1;
+    }
+
+    werase(openWin);
+    wattron(openWin, COLOR_PAIR(6) | A_BOLD);
+    drawRoundedBox(openWin);
+    wattroff(openWin, COLOR_PAIR(6) | A_BOLD);
+    wattron(openWin, COLOR_PAIR(1) | A_BOLD);
+    mvwprintw(openWin, 1, 2, " Open With");
+    wattroff(openWin, COLOR_PAIR(1) | A_BOLD);
+
+    std::string subtitle = targetName;
+    if (paths.size() > 1)
+      subtitle += " (+" + std::to_string(paths.size() - 1) + " more)";
+    subtitle += "  -  " + mimeType;
+    subtitle = utf8_safe_truncate(subtitle, std::max(4, w - 6));
+    wattron(openWin, A_DIM);
+    mvwprintw(openWin, 2, 2, "%s", subtitle.c_str());
+    wattroff(openWin, A_DIM);
+
+    if (applications.empty()) {
+      wattron(openWin, A_ITALIC | COLOR_PAIR(27));
+      mvwprintw(openWin, 4, 3, "%s", utf8_safe_truncate(
+                                        "No compatible desktop applications found", w - 6)
+                                        .c_str());
+      wattroff(openWin, A_ITALIC | COLOR_PAIR(27));
+      mvwprintw(openWin, 6, 3, "%s",
+                utf8_safe_truncate("Enter opens with the system default", w - 6).c_str());
+    } else {
+      for (int row = 0; row < listRows; ++row) {
+        const size_t index = scroll + row;
+        if (index >= applications.size())
+          break;
+        const auto& app = applications[index];
+        const int lineY = 4 + row;
+        const bool isSelected = index == selected;
+        if (isSelected) {
+          wattron(openWin, COLOR_PAIR(6) | A_BOLD);
+          for (int x = 1; x < w - 1; ++x)
+            mvwaddch(openWin, lineY, x, ' ');
+        }
+
+        std::string marker = app.isDefault ? " [default]" : (app.terminal ? " [terminal]" : "");
+        std::string details = app.genericName.empty() ? app.id : app.genericName;
+        const int detailsWidth = std::min<int>(26, std::max(0, w / 3));
+        details = utf8_safe_truncate(details, detailsWidth);
+        const int nameWidth = std::max(4, w - 10 - detailsWidth);
+        std::string name = utf8_safe_truncate(app.name + marker, nameWidth);
+        mvwprintw(openWin, lineY, 2, "%s %s", isSelected ? ">" : " ", name.c_str());
+        if (detailsWidth > 4 && w > 48) {
+          wattron(openWin, A_DIM);
+          mvwprintw(openWin, lineY, w - 2 - detailsWidth, "%s", details.c_str());
+          wattroff(openWin, A_DIM);
+        }
+        if (isSelected)
+          wattroff(openWin, COLOR_PAIR(6) | A_BOLD);
+      }
+
+      if (applications.size() > static_cast<size_t>(listRows)) {
+        wattron(openWin, A_DIM);
+        mvwprintw(openWin, h - 3, 2, "%zu/%zu", selected + 1, applications.size());
+        wattroff(openWin, A_DIM);
+      }
+    }
+
+    wattron(openWin, A_DIM);
+    const std::string footer = applications.empty()
+                                   ? "[Enter] System default  [Esc/q] Close"
+                                   : "[Enter] Open  [d] Set default + open  [Esc] Close";
+    mvwprintw(openWin, h - 2, 2, "%s", utf8_safe_truncate(footer, w - 4).c_str());
+    wattroff(openWin, A_DIM);
+    wrefresh(openWin);
+
+    const int ch = wgetch(openWin);
+    if (ch == 27 || ch == 'q')
+      break;
+    if (ch == KEY_UP || ch == 'k' || ch == 16) {
+      if (selected > 0)
+        --selected;
+      continue;
+    }
+    if (ch == KEY_DOWN || ch == 'j' || ch == 14) {
+      if (selected + 1 < applications.size())
+        ++selected;
+      continue;
+    }
+    if (ch == KEY_HOME || ch == 'g') {
+      selected = 0;
+      continue;
+    }
+    if (ch == KEY_END || ch == 'G') {
+      if (!applications.empty())
+        selected = applications.size() - 1;
+      continue;
+    }
+    if (ch == KEY_NPAGE) {
+      if (!applications.empty())
+        selected = std::min(applications.size() - 1, selected + static_cast<size_t>(listRows));
+      continue;
+    }
+    if (ch == KEY_PPAGE) {
+      selected = selected > static_cast<size_t>(listRows) ? selected - listRows : 0;
+      continue;
+    }
+    if (ch == 'd' && applications.empty())
+      continue;
+    if (ch == 10 || ch == 13 || ch == KEY_ENTER || ch == 'd') {
+      accepted = true;
+      makeDefault = ch == 'd' && !applications.empty();
+      useSystemDefault = applications.empty();
+      break;
+    }
+  }
+  delwin(openWin);
+
+  if (accepted && !useSystemDefault && selected < applications.size()) {
+    const auto application = applications[selected];
+    std::string defaultError;
+    if (makeDefault)
+      setOpenWithDefault(mimeType, application.id, &defaultError);
+
+    const auto commands = buildOpenWithCommands(application, paths);
+    if (commands.empty()) {
+      setStatus("Open With: invalid Exec command in " + application.id);
+      updateLayout();
+      return;
+    }
+
+    int launchStatus = 0;
+    if (application.terminal) {
+      suspendTerminal();
+      for (const auto& command : commands) {
+        launchStatus = decodeSystemExitStatus(system(command.c_str()));
+        if (launchStatus != 0)
+          break;
+      }
+      resumeTerminal();
+    } else {
+      for (const auto& command : commands) {
+        const std::string detached = "( " + command + " ) >/dev/null 2>&1 </dev/null &";
+        launchStatus = decodeSystemExitStatus(system(detached.c_str()));
+        if (launchStatus != 0)
+          break;
+      }
+    }
+    updateLayout();
+    if (!defaultError.empty()) {
+      setStatus("Launched " + application.name + "; default not saved: " + defaultError);
+    } else if (launchStatus != 0) {
+      setStatus(application.name + " exited with code " + std::to_string(launchStatus));
+    } else {
+      setStatus("Launched " + application.name +
+                (makeDefault ? " (saved as default for " + mimeType + ")" : ""));
+    }
+    return;
+  }
+
+  if (accepted && useSystemDefault) {
+    int launchStatus = 0;
+    for (const auto& path : paths) {
+#ifdef __APPLE__
+      const std::string command = "open " + escapeShellArg(path.string());
+#else
+      const std::string command = "xdg-open " + escapeShellArg(path.string());
+#endif
+      launchStatus = decodeSystemExitStatus(system((command + " >/dev/null 2>&1 </dev/null &").c_str()));
+      if (launchStatus != 0)
+        break;
+    }
+    setStatus(launchStatus == 0 ? "Launched system default for " + targetName
+                                : "System opener failed with code " + std::to_string(launchStatus));
+  }
+  updateLayout();
+}
+
 void FileManager::drawPermissionsOverlay() {
   clearDirectRender();
   if (currentFiles.empty() || selectedIndex >= currentFiles.size())
@@ -1442,6 +1673,7 @@ void FileManager::drawHelpOverlay() {
                                      {"PgUp / PgDn", "Page up / down file list"},
                                      {"h / l , ← / →", "Parent dir / Open / Enter archive"},
                                      {"Enter", "Open file or enter / jump to pin"},
+                                      {"O", "Open with compatible application"},
                                      {"g / G / Home/End", "Jump to top / bottom of list"},
                                      {"Ctrl+O / P", "Directory history back / forward"},
                                      {"H", "Directory history jump list"},

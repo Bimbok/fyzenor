@@ -1229,6 +1229,9 @@ void FileManager::run() {
       case 'm':
         drawDevicesOverlay();
         break;
+      case 'O':
+        drawOpenWithOverlay();
+        break;
       case 'n':
         handleCreate();
         break;

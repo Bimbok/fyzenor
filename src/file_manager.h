@@ -9,6 +9,7 @@
 #include "frecency.h"
 #include "git_status.h"
 #include "archive_browser.h"
+#include "open_with.h"
 
 #include <atomic>
 #include <chrono>
@@ -678,6 +679,8 @@ public:
   void drawHelpOverlay();
 
   void drawTasksOverlay();
+
+  void drawOpenWithOverlay();
 
   void drawPreview();
 

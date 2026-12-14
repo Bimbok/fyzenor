@@ -21,7 +21,9 @@ add_library(fyzenor_core STATIC
     src/git_status.cpp
     src/archive_browser.cpp
     src/open_with.cpp
+    src/text_viewer.cpp
     src/file_manager.cpp
+    src/fm_viewer.cpp
     src/fm_render.cpp
     src/fm_overlays.cpp
     src/fm_workers.cpp

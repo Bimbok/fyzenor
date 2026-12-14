@@ -376,7 +376,7 @@ bool FileManager::readPreviewCommandOutput(const std::string& cmd, long long req
 }
 
 void FileManager::startAsyncPreview(const std::string& path, PreviewType type, int previewHeight,
-                       int previewWidth, const std::string& overrideCmd) {
+                       int previewWidth, const std::string& overrideCmd, bool fullScreen) {
   long long reqId = ++requestID;
   imageReady = false;
 
@@ -400,7 +400,7 @@ void FileManager::startAsyncPreview(const std::string& path, PreviewType type, i
   }
 
   nextPreviewJob = std::make_unique<PreviewJob>(
-      PreviewJob{path, type, previewHeight, previewWidth, reqId, overrideCmd});
+      PreviewJob{path, type, previewHeight, previewWidth, reqId, overrideCmd, fullScreen});
   previewCv.notify_one();
 }
 
@@ -792,13 +792,14 @@ void FileManager::processPreviewWorker() {
         bool gotOutput = false;
         std::string cmd;
         int maxPreviewLines = std::max(job->previewHeight * 40, 3000);
+        const std::string wrapMode = job->fullScreen ? "never" : "character";
         if (isCommandAvailable("bat")) {
           cmd = "bat --color=always --style=plain --paging=never "
-                "--wrap=character --line-range=:" +
+                "--wrap=" + wrapMode + " --line-range=:" +
                 std::to_string(maxPreviewLines) + " " + escapeShellArg(job->path) + " 2>/dev/null";
         } else if (isCommandAvailable("batcat")) {
           cmd = "batcat --color=always --style=plain --paging=never "
-                "--wrap=character --line-range=:" +
+                "--wrap=" + wrapMode + " --line-range=:" +
                 std::to_string(maxPreviewLines) + " " + escapeShellArg(job->path) + " 2>/dev/null";
         }
 
@@ -825,7 +826,7 @@ void FileManager::processPreviewWorker() {
                 else
                   clean += c;
               }
-              if (clean.length() > (size_t)job->previewWidth)
+              if (!job->fullScreen && clean.length() > (size_t)job->previewWidth)
                 clean = clean.substr(0, job->previewWidth);
               lines.push_back(clean);
               count++;

@@ -212,6 +212,9 @@ private:
     // Optional command used instead of the normal file-based text preview
     // (e.g. streaming a member out of an archive).
     std::string overrideCmd;
+    // Full-screen viewers perform their own wrapping; side previews retain
+    // the existing producer-side wrapping/truncation behavior.
+    bool fullScreen = false;
   };
   std::unique_ptr<PreviewJob> nextPreviewJob;
   // Low-priority look-ahead jobs for images around the cursor, so the next
@@ -457,7 +460,8 @@ public:
 
   // --- Async Preview Logic (Image & Bat Text) ---
   void startAsyncPreview(const std::string& path, PreviewType type, int previewHeight,
-                         int previewWidth, const std::string& overrideCmd = "");
+                         int previewWidth, const std::string& overrideCmd = "",
+                         bool fullScreen = false);
 
   void processPreviewWorker();
 
@@ -683,6 +687,8 @@ public:
   void drawOpenWithOverlay();
 
   void drawPreview();
+
+  void drawFullScreenPreview();
 
   void flushScreen();
 

@@ -42,6 +42,7 @@ Exhaustive reference guides, TOML configuration schemas, Lua API specifications,
 
 - **2D Grid View & Media Inspector (`V`)**: Responsive multi-column media grid (`cardW = 20`) with a live Media & File Details Inspector footer displaying zero-dependency image dimensions (`PNG`, `JPEG`, `GIF`, `BMP`, `WEBP`), aspect ratios, item counts, breadcrumb paths, and directory overviews.
 - **Zero-Flicker Previews**: Asynchronous Kitty Graphics Protocol image/video previews (`Kitty`, `Ghostty`, `WezTerm`, `Konsole`) with DEC Mode 2026 synchronized frames, `bat` syntax highlighting, archive inspection, and media metadata inspection.
+- **Full-Screen Preview (`F` / `F7`)**: Expand the selected file into a full-terminal viewer with smooth scrolling, paging, optional line numbers, and UTF-8/ANSI-aware wrapping. Reuses the async text, directory, archive-member, PDF, and media preview pipelines, regenerates full-size media thumbnails, and restores the side preview on exit.
 - **Native Neovim Plugin (`fyzenor.nvim`)**: Floating modal file picker, optional `netrw` directory hijacking, multi-file buffer/split/tab opening, quickfix export, live grep, and automatic `cwd` sync (`Q` quits without changing directory).
 - **Shell Auto-CD Integration (`--shell-init`)**: Native wrapper generators for **Bash**, **Zsh**, **Fish**, and **Nushell** allowing `fy` / `fyzenor` to `cd` into your final browsed directory on `q` exit (or stay put with `Q`).
 - **Embedded Lua Plugin Engine**: Extend Fyzenor without recompiling C++ using Lua `5.4+` / `5.5` scripts in `~/.config/fyzenor/plugins/`.
@@ -148,6 +149,7 @@ See the [Neovim Integration Guide](https://fyzenor.vercel.app/) for full `opts`,
 | `h` / `l` or `Enter` | Parent directory / Open file or folder |
 | `O` | Open With compatible application (`Enter`: once, `d`: save default + open) |
 | `V` | Toggle 2D Grid & Media Inspector view |
+| `F` / `F7` | Full-screen preview (`j/k`: scroll, `n`: line numbers, `w`: wrap) |
 | `F2` / `Tab` | Toggle Dual-Pane mode / Switch active pane |
 | `Space` / `v` | Select items for batch actions |
 | `y` / `x` / `p` | Copy / Cut / Paste |

@@ -816,6 +816,10 @@ void FileManager::run() {
       }
       continue;
     }
+    if (ch == KEY_F(7)) { // F7 (Full-screen scrollable preview)
+      drawFullScreenPreview();
+      continue;
+    }
     if (ch == KEY_F(6)) { // F6 (Toggle Pinned Pane visibility)
       if (!isDualPaneMode) {
         hidePinned = !hidePinned;
@@ -1277,6 +1281,9 @@ void FileManager::run() {
         break;
       case 'f':
         handleFuzzyFind();
+        break;
+      case 'F':
+        drawFullScreenPreview();
         break;
       case 'w':
         drawTasksOverlay();

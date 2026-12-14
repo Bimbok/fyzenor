@@ -1713,6 +1713,7 @@ void FileManager::drawHelpOverlay() {
                                       {"V", "Toggle 2D Grid / Columns view"},
                                       {"F2", "Toggle dual-pane mode"},
                                       {"F3", "Toggle preview pane visibility"},
+                                      {"F / F7", "Full-screen scrollable preview"},
                                       {"F4", "Toggle parent pane visibility"},
                                       {"F6", "Toggle bookmarks / pinned pane"},
                                       {"Ctrl+G", "Open lazygit (or grow dual split)"},

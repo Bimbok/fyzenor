@@ -6,6 +6,7 @@
 #include "git_status.h"
 #include "archive_browser.h"
 #include "open_with.h"
+#include "text_viewer.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -1104,6 +1105,37 @@ static void testOpenWithCommandExpansion() {
   TEST_CHECK(!setOpenWithDefault("text/plain", "../viewer.desktop", &error));
 }
 
+static void testTextViewerLayout() {
+  const std::vector<std::string> lines = {"abcdef", "héllo", "", "\033[31mabcdef\033[0m"};
+  auto rows = buildTextViewerRows(lines, 3, true);
+  TEST_CHECK(rows.size() == 7);
+  TEST_CHECK(rows[0].text == "abc" && rows[0].sourceLine == 0 && !rows[0].continuation);
+  TEST_CHECK(rows[1].text == "def" && rows[1].sourceLine == 0 && rows[1].continuation);
+  TEST_CHECK(rows[2].text == "hél" && rows[2].sourceLine == 1);
+  TEST_CHECK(rows[3].text == "lo" && rows[3].continuation);
+  TEST_CHECK(rows[4].text.empty() && rows[4].sourceLine == 2 && !rows[4].continuation);
+  // ANSI bytes consume no visible columns and active SGR color continues.
+  TEST_CHECK(rows[5].text == "\033[31mabc");
+  TEST_CHECK(rows[6].text == "\033[31mdef\033[0m");
+  TEST_CHECK(rows[6].sourceLine == 3 && rows[6].continuation);
+
+  auto unwrapped = buildTextViewerRows(lines, 3, false);
+  TEST_CHECK(unwrapped.size() == lines.size());
+  TEST_CHECK(unwrapped[0].text == "abcdef" && !unwrapped[0].continuation);
+  TEST_CHECK(buildTextViewerRows(lines, 0, true).empty());
+
+  TEST_CHECK(clampTextViewerScroll(-5, 100, 20) == 0);
+  TEST_CHECK(clampTextViewerScroll(50, 100, 20) == 50);
+  TEST_CHECK(clampTextViewerScroll(99, 100, 20) == 80);
+  TEST_CHECK(clampTextViewerScroll(5, 10, 20) == 0);
+  TEST_CHECK(clampTextViewerScroll(5, 0, 20) == 0);
+  TEST_CHECK(clampTextViewerScroll(5, 100, 0) == 0);
+  TEST_CHECK(decimalDigits(0) == 1);
+  TEST_CHECK(decimalDigits(9) == 1);
+  TEST_CHECK(decimalDigits(10) == 2);
+  TEST_CHECK(decimalDigits(10000) == 5);
+}
+
 int main() {
   testUtf8AndTruncation();
   testShellEscapeAndFuzzyAndUrl();
@@ -1132,6 +1164,7 @@ int main() {
   testOpenWithDesktopParsing();
   testOpenWithAssociations();
   testOpenWithCommandExpansion();
+  testTextViewerLayout();
   std::cout << "All fyzenor unit tests passed!" << std::endl;
   return 0;
 }
